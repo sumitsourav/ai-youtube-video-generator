@@ -251,6 +251,17 @@ def generate_script_and_keywords(topic, length_minutes=2, template=None):
     rather than nothing.
     """
     style = get_template(template)
+    if style.get("render") == "coded":
+        from app.services.tutorial_script import generate_tutorial_beats
+
+        return generate_tutorial_beats(
+            topic, length_minutes, style,
+            complete=_complete,
+            word_target=_compensated_word_target,
+            beat_count=_beat_count,
+            headroom_tokens=_REASONING_HEADROOM_TOKENS,
+        )
+
     target_words = _compensated_word_target(length_minutes)
     beats = _beat_count(length_minutes)
     per_beat_words = max(20, round(target_words / beats))

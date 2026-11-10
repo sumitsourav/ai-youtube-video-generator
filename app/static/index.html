@@ -231,6 +231,16 @@
   .badge-length.actual { background: rgba(47,217,145,0.16); color: var(--success); }
   .badge-length.size { background: rgba(76,201,240,0.16); color: var(--info); }
 
+  #style-note {
+    margin-top: 12px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--soft, #c9d1d9);
+    background: rgba(76,201,240,0.08);
+    border: 1px solid rgba(76,201,240,0.28);
+  }
   #trending { margin-top: 14px; }
   .trending-head {
     font-size: 11px;
@@ -487,8 +497,9 @@
           </select>
           <button type="submit" id="submit-btn">Generate</button>
         </form>
+        <div id="style-note" hidden></div>
         <div id="trending" hidden>
-          <div class="trending-head">Trending now &middot; tap to use</div>
+          <div class="trending-head" id="trending-head">Trending now &middot; tap to use</div>
           <div id="trending-list"></div>
         </div>
       </div>
@@ -649,6 +660,8 @@
   const topicInput = document.getElementById("topic");
   const lengthSelect = document.getElementById("length-minutes");
   const templateSelect = document.getElementById("template-select");
+  const styleNoteEl = document.getElementById("style-note");
+  const trendingHeadEl = document.getElementById("trending-head");
   const trendingEl = document.getElementById("trending");
   const trendingList = document.getElementById("trending-list");
   const submitBtn = document.getElementById("submit-btn");
@@ -724,17 +737,56 @@
     return `${mins}:${String(secs).padStart(2, "0")}`;
   }
 
+  let templateCatalog = [];
+  let trendingTopics = [];
+
   async function loadTemplates() {
     try {
       const res = await fetch("/templates");
       if (!res.ok) return;
       const data = await res.json();
-      templateSelect.innerHTML = data.templates.map((t) =>
-        `<option value="${t.id}" title="${escapeHtml(t.description)}"${t.id === data.default ? " selected" : ""}>${escapeHtml(t.label)}</option>`
+      templateCatalog = data.templates;
+
+      // One <optgroup> per category, in the order each first appears, so the
+      // animated styles read as their own section rather than another option.
+      const groups = [];
+      for (const t of data.templates) {
+        let g = groups.find((x) => x.name === t.group);
+        if (!g) { g = { name: t.group, items: [] }; groups.push(g); }
+        g.items.push(t);
+      }
+      templateSelect.innerHTML = groups.map((g) =>
+        `<optgroup label="${escapeHtml(g.name)}">` +
+        g.items.map((t) =>
+          `<option value="${t.id}" title="${escapeHtml(t.description)}"${t.id === data.default ? " selected" : ""}>${escapeHtml(t.label)}</option>`
+        ).join("") + `</optgroup>`
       ).join("");
+      onTemplateChange();
     } catch (err) {
       /* the select keeps whatever it has; generation still defaults server-side */
     }
+  }
+
+  // Styles that ship their own topic ideas (the animated tutorials) show
+  // those in place of the trending list, which is about news and culture and
+  // has nothing to offer a "how does DNS work" video.
+  function onTemplateChange() {
+    const t = templateCatalog.find((x) => x.id === templateSelect.value);
+    const own = t && t.suggestions && t.suggestions.length ? t.suggestions : null;
+
+    if (t && t.group && t.group.toLowerCase().startsWith("animated")) {
+      styleNoteEl.textContent = "Animated explainer, drawn by code. The script is written by AI: check commands and details before relying on them.";
+      styleNoteEl.hidden = false;
+    } else {
+      styleNoteEl.hidden = true;
+    }
+
+    const topics = own || trendingTopics;
+    trendingHeadEl.innerHTML = own ? "Tutorial ideas &middot; tap to use" : "Trending now &middot; tap to use";
+    trendingList.innerHTML = topics.map((x) =>
+      `<button type="button" class="trend-chip">${escapeHtml(x)}</button>`
+    ).join("");
+    trendingEl.hidden = topics.length === 0;
   }
 
   function onTrendClick(event) {
@@ -750,10 +802,8 @@
       if (!res.ok) return;
       const data = await res.json();
       if (!data.topics || !data.topics.length) return;
-      trendingList.innerHTML = data.topics.map((t) =>
-        `<button type="button" class="trend-chip">${escapeHtml(t)}</button>`
-      ).join("");
-      trendingEl.hidden = false;
+      trendingTopics = data.topics;
+      onTemplateChange();
     } catch (err) {
       /* suggestions are a convenience - the form works without them */
     }
@@ -868,6 +918,7 @@
   }
 
   trendingList.addEventListener("click", onTrendClick);
+  templateSelect.addEventListener("change", onTemplateChange);
   regenerateBtn.addEventListener("click", () => regenerateFrom(currentJobData));
   regenerateBtnFailed.addEventListener("click", () => regenerateFrom(currentJobData));
 

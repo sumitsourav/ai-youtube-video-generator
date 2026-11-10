@@ -212,8 +212,11 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
         # Footage and music don't depend on the audio, so both download in the
         # background while the (much slower) voiceover renders, keeping them
         # off the critical path.
+        coded = style.get("render") == "coded"
         with ThreadPoolExecutor(max_workers=2) as fetch_executor:
-            fetch_future = fetch_executor.submit(fetch_beat_media, beats)
+            # Code-drawn styles have no footage to fetch: the picture is
+            # rendered from each beat's scene spec.
+            fetch_future = None if coded else fetch_executor.submit(fetch_beat_media, beats)
             music_future = fetch_executor.submit(
                 fetch_background_track, style["music_mood"]
             )
@@ -227,8 +230,9 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
                 voice=style["voice"],
             )
 
-            _set_step(job_id, "fetching_videos")
-            beats = fetch_future.result()
+            if fetch_future is not None:
+                _set_step(job_id, "fetching_videos")
+                beats = fetch_future.result()
             # Music is a nice-to-have, not a required input - Jamendo being
             # unconfigured or unreachable shouldn't fail the job.
             try:
@@ -237,7 +241,7 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
                 logger.warning("Job %s: background music fetch failed", job_id)
                 music_path = None
 
-        if not any(beat["clips"] or beat["stills"] for beat in beats):
+        if not coded and not any(beat["clips"] or beat["stills"] for beat in beats):
             raise RuntimeError("No source videos found for this topic")
 
         # Commons images are commercial-use but attribution-bearing, so the
@@ -251,7 +255,14 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
         _set_step(job_id, "rendering_video")
         update_job(job_id, render_progress=0)
         video_path = os.path.join(VIDEO_DIR, f"{job_id}.mp4")
-        _, actual_duration_seconds = create_video(
+        if coded:
+            # Imported here, not at the top: it pulls in skia, a native
+            # library, and a machine missing it should fail these jobs - not
+            # keep the whole service from starting.
+            from app.services.coded.video import render_coded_video as render
+        else:
+            render = create_video
+        _, actual_duration_seconds = render(
             beats,
             audio_path,
             script,

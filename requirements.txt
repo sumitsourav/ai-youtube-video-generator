@@ -9,3 +9,4 @@ pyttsx3>=2.90
 elevenlabs>=0.2.0
 gTTS>=2.3.0
 openai>=1.40.0
+skia-python>=138.0

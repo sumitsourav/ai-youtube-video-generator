@@ -76,6 +76,35 @@ Write it as a narrated short story with a beginning, a turn and an ending.
     # filters looks like an over-processed photo rather than a drawing. Real
     # animation needs a source the pipeline doesn't have, so this promises the
     # half that works: the storytelling voice, over bright real footage.
+    # Rendered entirely by code - no stock footage, no archival photos. The
+    # model writes each beat's narration plus a scene spec; app/services/coded
+    # draws it. Suited to subjects that are structure and process rather than
+    # things you can film: how a cache behaves, what a Dockerfile builds, what
+    # a failing command prints and what fixes it.
+    "tech_tutorial": {
+        "label": "Tech tutorial",
+        "description": "Animated engineering explainer drawn by code: diagrams, terminals, code",
+        "group": "Animated (drawn by code)",
+        "voice": "Gregory",
+        "music_mood": "electronic",
+        "use_archival": False,
+        "render": "coded",
+        "suggestions": [
+            "How caching works",
+            "How Docker works under the hood",
+            "Fix: Docker port is already allocated",
+            "Why Docker builds are slow, and how layers fix it",
+            "Fix: Docker container exits immediately",
+            "How a load balancer works",
+            "How DNS finds a website",
+            "How HTTPS keeps data private",
+            "Docker volumes vs bind mounts",
+            "How Git branches work",
+        ],
+        "narration": "",
+        "visuals": "",
+    },
+
     "kids": {
         "label": "Kids' story",
         "description": "Playful, wide-eyed narration over bright, simple visuals",
@@ -102,6 +131,12 @@ def get_template(name):
 
 def template_choices():
     return [
-        {"id": key, "label": value["label"], "description": value["description"]}
+        {
+            "id": key,
+            "label": value["label"],
+            "description": value["description"],
+            "group": value.get("group", "Footage-based"),
+            "suggestions": value.get("suggestions", []),
+        }
         for key, value in TEMPLATES.items()
     ]

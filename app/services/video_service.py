@@ -295,6 +295,35 @@ def _plan_shots(beats, audio_duration):
     return shots
 
 
+def audio_filter_parts(narration_idx, music_idx, fade_out_start):
+    """The audio half of the filter graph, shared by every render path:
+    optional music bed under the narration, then loudness normalization.
+    Ends at the [aout] label."""
+    parts = []
+    if music_idx is not None:
+        # A flat volume cut, not dynamic ducking - simpler and reliable, at a
+        # level low enough that narration stays intelligible under it. amix
+        # halves each input's amplitude by default (duration=first keeps the
+        # output at the narration's length rather than the looped music's), so
+        # that is compensated back out after.
+        parts.append(
+            f"[{music_idx}:a]volume={MUSIC_VOLUME_DB}dB,"
+            f"afade=t=out:st={fade_out_start:.3f}:d={FADE_SECONDS}[music]"
+        )
+        parts.append(
+            f"[{narration_idx}:a][music]amix=inputs=2:duration=first,volume=2[amixed]"
+        )
+    else:
+        parts.append(f"[{narration_idx}:a]anull[amixed]")
+
+    # YouTube (and most platforms) target -14 LUFS integrated loudness and turn
+    # down anything louder - a video mixed hotter than that gets quietly
+    # renormalized on playback anyway, so there's no upside to skipping this.
+    # TP -1.5 keeps peaks clear of clipping after that.
+    parts.append("[amixed]loudnorm=I=-14:TP=-1.5:LRA=11[aout]")
+    return parts
+
+
 def create_video(
     beats, audio_file, script_text, output_path=None, progress_callback=None,
     word_timings=None, music_path=None,
@@ -368,28 +397,7 @@ def create_video(
             f"original_size={WIDTH}x{HEIGHT}:force_style='{CAPTION_STYLE}'[vout]"
         )
 
-        if music_idx is not None:
-            # A flat volume cut, not dynamic ducking - simpler and reliable,
-            # at a level low enough that narration stays intelligible under
-            # it. amix halves each input's amplitude by default (duration=
-            # first keeps the output at the narration's length rather than
-            # the looped music's), so the cut is compensated back out after.
-            filter_parts.append(
-                f"[{music_idx}:a]volume={MUSIC_VOLUME_DB}dB,"
-                f"afade=t=out:st={fade_out_start:.3f}:d={FADE_SECONDS}[music]"
-            )
-            filter_parts.append(
-                f"[{narration_idx}:a][music]amix=inputs=2:duration=first,"
-                f"volume=2[amixed]"
-            )
-        else:
-            filter_parts.append(f"[{narration_idx}:a]anull[amixed]")
-
-        # YouTube (and most platforms) target -14 LUFS integrated loudness and
-        # turn down anything louder - a video mixed hotter than that gets
-        # quietly renormalized on playback anyway, so there's no upside to
-        # skipping this. TP -1.5 keeps peaks clear of clipping after that.
-        filter_parts.append(f"[amixed]loudnorm=I=-14:TP=-1.5:LRA=11[aout]")
+        filter_parts.extend(audio_filter_parts(narration_idx, music_idx, fade_out_start))
 
         cmd += [
             "-filter_complex", ";".join(filter_parts),
