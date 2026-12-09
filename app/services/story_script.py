@@ -129,6 +129,9 @@ def normalize_story_scene(raw, cast, previous_time="day"):
         }
         if s.get("focus") in present:
             shot["focus"] = s["focus"]
+        elif shot["size"] != "wide":
+            # a medium, close or insert needs a subject to frame
+            shot["focus"] = next(iter(acts), present[0])
         if s.get("impact") is True:
             shot["impact"] = True
         shot_time = _pick(s.get("time"), _TIMES)

@@ -33,6 +33,7 @@ export class StoryScene {
       const spread = n === 1 ? 0 : -2.5 + (5.0 * i) / (n - 1);
       a.home = typeof def.x === 'number' ? def.x : spread;
       a.z = (i % 2) * -0.9;
+      a.x = a.home;
       this.group.add(a.group);
       return a;
     });
@@ -123,7 +124,12 @@ export class StoryScene {
   }
 
   subjectFor(shot) {
-    const focus = shot.focus && this.byId.get(shot.focus);
+    // a tight shot needs someone in it: the named focus, else whoever acts, else the lead
+    let focus = shot.focus && this.byId.get(shot.focus);
+    if (!focus && shot.size !== 'wide') {
+      const acting = Object.keys(shot.acts || {}).find((id) => this.byId.has(id));
+      focus = this.byId.get(acting) || this.actors[0];
+    }
     if (focus) return { x: focus.x, z: focus.z };
     const xs = this.actors.map((a) => a.x);
     return { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: 0 };
