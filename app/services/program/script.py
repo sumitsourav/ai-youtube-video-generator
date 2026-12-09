@@ -87,24 +87,33 @@ def _api_text():
             .replace("__ARMS__", ", ".join(guide.ARMS)))
 
 
-def build_prompt(infos):
+def build_prompt(infos, bible=None, plans=None):
     beats = []
     for i, info in enumerate(infos, 1):
-        cast = "; ".join(
-            f"{c['id']}: role {c['role']}" + (f", hat {c['hat']}" if c.get("hat") else "") + (", glasses" if c.get("glasses") else "")
-            for c in info.get("cast", [])
-        ) or "none given"
+        cast = "; ".join(f"{c['id']} = {actor_call(c)}" for c in info.get("cast", [])) or "none given"
         beats.append(
             f"BEAT {i} ({info['seconds']} seconds). Mood/place suggested: {info.get('time', 'day')} in the {info.get('place', 'meadow')}. "
             f"Characters: {cast}.\nNarration: {info['text']}"
+            + (f"\nDIRECTOR'S PLAN for this beat:\n{plans[i - 1]}" if plans and plans[i - 1] else "")
         )
     return f"""{_api_text()}
 {_EXAMPLE}
-Write one program for each of the {len(infos)} beats below. Keep the same characters (same roles, hats and variants) across beats so viewers recognise them.
+{_bible_block(bible)}Write one program for each of the {len(infos)} beats below. Create each character with EXACTLY the s.actor(...) call given for them (copy it), in every beat, so viewers recognise them.{" Follow the director's style bible and each beat's plan: build the recurring objects the same way every time they appear, and use the palette." if bible else ""}
 
 {chr(10).join(beats)}
 
 Reply with the programs only, each preceded by a line containing exactly {_MARK}, in beat order. No explanations, no markdown fences."""
+
+
+def actor_call(c):
+    """The exact constructor for a cast member, so every beat draws them the same."""
+    import json
+
+    look = {"role": c["role"], "variant": c.get("variant", 0)}
+    for k in ("hat", "glasses", "color"):
+        if c.get(k):
+            look[k] = c[k]
+    return f"s.actor({json.dumps(look, separators=(',', ':'))})"
 
 
 def _clean(code):
@@ -118,23 +127,29 @@ def parse_programs(text, expected):
     return (parts + [None] * expected)[:expected]
 
 
-def generate_programs(infos, complete, headroom_tokens=0):
-    """One program (source string) per beat, or None where the model's code
-    didn't pass (it then keeps its story scene)."""
-    if not infos:
-        return []
-    text = complete(build_prompt(infos), max_tokens=TOKENS_PER_PROGRAM * len(infos) + headroom_tokens)
+def _bible_block(bible):
+    return f"STYLE BIBLE (from the director - follow it):\n{bible}\n\n" if bible else ""
+
+
+def _passes(code, seconds):
+    try:
+        bake_checked(code, seconds)
+        return None
+    except ProgramError as err:
+        return str(err)
+
+
+def _write_and_repair(infos, complete, headroom_tokens, bible=None, plans=None):
+    """First drafts for every beat in one request, then one repair request for
+    the ones that don't run."""
+    text = complete(build_prompt(infos, bible, plans), max_tokens=TOKENS_PER_PROGRAM * len(infos) + headroom_tokens)
     codes = parse_programs(text, len(infos))
 
     errors = {}
     for i, code in enumerate(codes):
-        if not code:
-            errors[i] = "no program was written for this beat"
-            continue
-        try:
-            bake_checked(code, infos[i]["seconds"])
-        except ProgramError as err:
-            errors[i] = str(err)
+        err = "no program was written for this beat" if not code else _passes(code, infos[i]["seconds"])
+        if err:
+            errors[i] = err
     if not errors:
         return codes
 
@@ -144,7 +159,7 @@ def generate_programs(infos, complete, headroom_tokens=0):
         f"BEAT {i + 1} PROBLEM: {err}\nYOUR CODE:\n{codes[i] or '(missing)'}" for i, err in errors.items()
     )
     repair = (
-        f"{_api_text()}\nThese scene programs failed when run. Fix each one: keep its idea, change only what the problem needs. "
+        f"{_api_text()}\n{_bible_block(bible)}These scene programs failed when run. Fix each one: keep its idea, change only what the problem needs. "
         f"Reply with the corrected full programs only, in the same order, each preceded by a line containing exactly {_MARK}.\n\n{fixes}"
     )
     fixed = parse_programs(complete(repair, max_tokens=TOKENS_PER_PROGRAM * len(errors) + headroom_tokens), len(errors))
@@ -152,9 +167,205 @@ def generate_programs(infos, complete, headroom_tokens=0):
         codes[i] = None
         if not code:
             continue
-        try:
-            bake_checked(code, infos[i]["seconds"])
-            codes[i] = code
-        except ProgramError as err:
+        err = _passes(code, infos[i]["seconds"])
+        if err:
             logger.warning("Scene program %d still failing after repair: %s", i + 1, err)
+        else:
+            codes[i] = code
+    return codes
+
+
+def generate_programs(infos, complete, headroom_tokens=0):
+    """One program (source string) per beat, or None where the model's code
+    didn't pass (it then keeps its story scene). No director or critic."""
+    if not infos:
+        return []
+    return _write_and_repair(infos, complete, headroom_tokens)
+
+
+# ---------------------------------------------------------------------------
+# director
+# ---------------------------------------------------------------------------
+
+_DIRECTOR = """You are the director of a short animated vertical video told in a toon-shaded 3D world. Before any scene is built, you decide how the whole film looks and plan every beat, so the beats feel like one film made by one person rather than separate clips.
+
+The world is built from simple pieces: boxes, balls, cylinders, cones, prisms, and ready props (__PROPS__). Characters are 2.3 units tall toon figures (roles: __ROLES__; hats: __HATS__) with expressions and arm gestures. The light can be day, golden, night, amber (flashback/private) or heat (peak pressure). Places: none, __PLACES__.
+
+The story, beat by beat:
+__BEATS__
+
+Write:
+===BIBLE===
+PALETTE: 4-6 hex colours and what each means in this story (for example the danger is always #d94040).
+CHARACTERS: for each character id: role, hat, variant (0-5), a signature jacket colour (hex), and who they are in 3 words. The same look in every beat.
+RECURRING OBJECTS: each important object that appears in more than one beat: its name, exactly how to build it (which shapes or props, sizes in units relative to a 2.3-unit person, colours), and in which beats it appears. Make the key object big and readable.
+VISUAL RULES: 3 to 5 rules that give the film a consistent language (for example: the light goes from day to night as things go wrong; the camera only goes low on the villain; every reveal is a push_in).
+Then, for each beat:
+===BEAT n===
+SET: place, light, and what is built where (positions in units; characters stand within x -5..5).
+ACTION: what visibly happens from start to end of the beat - something must move or change.
+SHOTS: 2 to 4 shots in order, each with when it starts (fraction of the beat), size (wide/medium/close/insert), what it frames, and how the camera moves.
+REACTIONS: which character feels what, and when (expression and gesture).
+
+Plain text, concise: at most 120 words per beat."""
+
+
+def _direct(infos, complete, headroom_tokens):
+    beats = "\n".join(
+        f"BEAT {i} (~{info['seconds']}s, suggested {info.get('time', 'day')} in the {info.get('place', 'meadow')}): {info['text']}"
+        for i, info in enumerate(infos, 1)
+    )
+    cast = sorted({(c["id"], c["role"]) for info in infos for c in info.get("cast", [])})
+    if cast:
+        looks = {c["id"]: actor_call(c) for info in infos for c in info.get("cast", [])}
+        beats += "\nCharacters already chosen (keep these exact looks in the bible): " + "; ".join(f"{cid} = {call}" for cid, call in looks.items())
+    from app.services.program.recorder_lists import PROP_KINDS
+
+    prompt = (_DIRECTOR.replace("__PROPS__", ", ".join(PROP_KINDS)).replace("__ROLES__", ", ".join(guide.ROLES))
+              .replace("__HATS__", ", ".join(guide.HATS)).replace("__PLACES__", ", ".join(guide.PLACES)).replace("__BEATS__", beats))
+    text = complete(prompt, max_tokens=260 * len(infos) + 600 + headroom_tokens)
+    return parse_direction(text, len(infos))
+
+
+def parse_direction(text, n):
+    """(bible text or None, [plan text or None per beat])."""
+    bible = None
+    if "===BIBLE===" in text:
+        bible = text.split("===BIBLE===", 1)[1].split("===BEAT", 1)[0].strip() or None
+    plans = [None] * n
+    for m in re.finditer(r"===BEAT\s*(\d+)\s*===(.*?)(?====BEAT|\Z)", text, re.S):
+        idx = int(m.group(1)) - 1
+        if 0 <= idx < n:
+            plans[idx] = m.group(2).strip() or None
+    return bible, plans
+
+
+# ---------------------------------------------------------------------------
+# critic
+# ---------------------------------------------------------------------------
+
+_CRITIC = """You are a demanding animation supervisor reviewing a short vertical (9:16) animated video before it ships. The image is a contact sheet: each row is one beat, labelled on the left, showing three frames from early, middle and late in that beat. Captions are added later at the bottom, so the lower fifth of each frame should stay free of the main subject.
+
+What each beat is supposed to show:
+__BEATS__
+
+__BIBLE__For each beat, judge the frames as a viewer would:
+1. Is the subject of the moment clearly visible, big enough, and framed (not tiny in a corner, not cut off, the camera not inside or pressed against an object)?
+2. Does the picture show what the narration describes, so a viewer understands it without the voice?
+3. Does something visibly change across the three frames (movement, reaction, light, camera)?
+4. Are sizes believable next to the 2.3-unit characters, and is it consistent with the style bible?
+
+Framing limits the programmer must respect (do not suggest anything outside them): a face close-up needs the camera at least 4.5 units from the character with the target at y 1.8; a medium shot about 8 units; a wide 14 to 20. The frame centre sits a little above the middle, so a target at a character's chest puts their head near the top. Never ask for objects in front of a character's face.
+
+Score each beat 1-5 (5 = a professional would ship it; 3 or below needs work). For a beat scoring 3 or below, give up to 3 concrete fixes in terms the scene programmer can apply: object sizes in units, positions, colours, camera positions and targets (s.cam.set(x, y, z, tx, ty, tz)), timing as a fraction of the beat.
+
+Reply with only a JSON array, one entry per beat: [{"beat": 1, "score": 4, "fixes": []}, {"beat": 2, "score": 2, "fixes": ["..."]}]"""
+
+
+def parse_review(text):
+    """[{beat, score, fixes}] from the critic's reply; [] if unreadable. Reads
+    each {...} entry on its own, so a reply cut off mid-array (models that
+    think before answering can run out of tokens) still yields the beats it
+    finished."""
+    import json
+
+    out = []
+    for m in re.finditer(r"\{[^{}]*\}", text or "", re.S):
+        try:
+            it = json.loads(re.sub(r",\s*([}\]])", r"\1", m.group(0)))
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(it, dict) or "beat" not in it or "score" not in it:
+            continue
+        beat = re.search(r"\d+", str(it.get("beat")))
+        score = re.search(r"\d+", str(it.get("score")))
+        if not beat or not score:
+            continue
+        fixes = [str(f)[:300] for f in (it.get("fixes") or []) if str(f).strip()][:3]
+        out.append({"beat": int(beat.group(0)), "score": max(1, min(5, int(score.group(0)))), "fixes": fixes})
+    return out
+
+
+def _review(codes, infos, bible, plans, complete_vision):
+    """Render frames of every passing program and have a vision model score
+    them. Returns {beat index: {score, fixes}} - empty if review isn't possible."""
+    from app.services.program.preview import previews
+
+    baked = {}
+    for i, code in enumerate(codes):
+        if code:
+            try:
+                baked[i] = bake_checked(code, infos[i]["seconds"])
+            except ProgramError:
+                continue
+    if not baked:
+        return {}
+    shot = previews(baked)
+    if not shot:
+        return {}
+    sheet, order = shot
+    beats = "\n".join(
+        f"BEAT {i + 1}: {infos[i]['text']}" + (f"\n  Plan: {plans[i]}" if plans and plans[i] else "") for i in order
+    )
+    prompt = _CRITIC.replace("__BEATS__", beats).replace("__BIBLE__", f"Style bible:\n{bible}\n\n" if bible else "")
+    try:
+        reply = complete_vision(prompt, sheet, max_tokens=6000)
+    except Exception as err:
+        logger.warning("Visual review unavailable (%s); keeping the programs as written", err)
+        return {}
+    review = {r["beat"] - 1: r for r in parse_review(reply) if r["beat"] - 1 in baked}
+    if not review:
+        logger.warning("Critic reply had no usable scores; it began: %r", (reply or "")[:300])
+    logger.info("Critic scores: %s", {i + 1: r["score"] for i, r in sorted(review.items())})
+    return review
+
+
+def _revise(codes, infos, bible, plans, review, complete, headroom_tokens):
+    """Rewrite the beats the critic marked down. A revision replaces the
+    original only if it still runs; otherwise the original stands."""
+    weak = [i for i, r in sorted(review.items()) if r["score"] <= 3 and r["fixes"]]
+    if not weak:
+        return codes
+    notes = "\n\n".join(
+        f"BEAT {i + 1}: {infos[i]['text']}\n"
+        + (f"PLAN: {plans[i]}\n" if plans and plans[i] else "")
+        + "REVIEWER'S FIXES:\n- " + "\n- ".join(review[i]["fixes"])
+        + f"\nCURRENT CODE:\n{codes[i]}"
+        for i in weak
+    )
+    prompt = (
+        f"{_api_text()}\n{_bible_block(bible)}An animation supervisor looked at rendered frames of these scenes and asked for changes. "
+        f"Apply every fix while keeping what already works. Reply with the full revised programs only, in the same order, "
+        f"each preceded by a line containing exactly {_MARK}.\n\n{notes}"
+    )
+    revised = parse_programs(complete(prompt, max_tokens=TOKENS_PER_PROGRAM * len(weak) + headroom_tokens), len(weak))
+    for i, code in zip(weak, revised):
+        if not code:
+            continue
+        err = _passes(code, infos[i]["seconds"])
+        if err:
+            logger.warning("Revision of beat %d didn't run (%s); keeping the original", i + 1, err)
+        else:
+            codes[i] = code
+    return codes
+
+
+def produce_programs(infos, complete, complete_vision=None, headroom_tokens=0):
+    """The full pipeline: director -> writer (+repair) -> rendered-frame critic
+    -> reviser. Every stage after the writer is best-effort: if it fails, the
+    programs from the stage before are used."""
+    if not infos:
+        return []
+    bible, plans = None, None
+    try:
+        bible, plans = _direct(infos, complete, headroom_tokens)
+    except Exception:
+        logger.exception("Director stage failed; writing scenes without a style bible")
+    codes = _write_and_repair(infos, complete, headroom_tokens, bible, plans)
+    if complete_vision:
+        try:
+            review = _review(codes, infos, bible, plans, complete_vision)
+            codes = _revise(codes, infos, bible, plans, review, complete, headroom_tokens)
+        except Exception:
+            logger.exception("Review stage failed; keeping the programs as written")
     return codes

@@ -85,6 +85,20 @@ function sceneFor(beat, duration) {
   }
 }
 
+/** The caption for time t; with word timings, which word is being spoken and
+ * how far into its pop it is. */
+function captionState(cue, t) {
+  const state = { text: cue.text, pop: span(t - cue.start, 0, 0.16) };
+  if (cue.words && cue.words.length) {
+    let active = -1;
+    for (let i = 0; i < cue.words.length; i += 1) if (cue.words[i].s <= t + 0.03) active = i;
+    state.words = cue.words.map((w) => w.w);
+    state.active = active;
+    state.wordPop = active >= 0 ? span(t - cue.words[active].s, 0, 0.14) : 0;
+  }
+  return state;
+}
+
 function cueAt(cues, t) {
   let lo = 0, hi = cues.length - 1, found = null;
   while (lo <= hi) {
@@ -156,7 +170,7 @@ export async function renderPackage(pkg, opts = {}) {
           ...hud,
           titleAlpha: (hud.titleAlpha ?? 1) * envelope,
           veil: 1 - envelope,
-          caption: cue ? { text: cue.text, pop: span(t - cue.start, 0, 0.16) } : null,
+          caption: cue ? captionState(cue, t) : null,
         },
       });
 

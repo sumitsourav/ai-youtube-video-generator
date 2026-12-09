@@ -52,7 +52,7 @@ def package_path(job_id):
     return os.path.join(PACKAGE_DIR, f"{job_id}.json")
 
 
-def build_mixed_audio(narration_path, music_path, out_path):
+def build_mixed_audio(narration_path, music_path, out_path, sfx_path=None):
     """One finished track for the browser to mux, so it never has to mix or
     master audio itself: narration, the optional music bed, and loudness
     normalization, through the exact chain the ffmpeg renderers use. Returns
@@ -64,7 +64,12 @@ def build_mixed_audio(narration_path, music_path, out_path):
         music_idx = 1
         cmd += ["-stream_loop", "-1", "-t", f"{duration:.3f}", "-i", music_path]
 
-    graph = ";".join(audio_filter_parts(0, music_idx, max(0.0, duration - FADE_SECONDS)))
+    sfx_idx = None
+    if sfx_path:
+        sfx_idx = 2 if music_idx is not None else 1
+        cmd += ["-i", sfx_path]
+
+    graph = ";".join(audio_filter_parts(0, music_idx, max(0.0, duration - FADE_SECONDS), sfx_idx))
     # loudnorm works at 192kHz internally and would hand AAC a rate it can't
     # encode, so the output rate is pinned.
     cmd += ["-filter_complex", graph, "-map", "[aout]", "-ar", "44100", "-ac", "2",
@@ -88,6 +93,13 @@ def _bake_program_scene(scene, seconds):
         logger.warning("Scene program failed at its real length (%s); using its story scene", err)
     fallback = scene.get("fallback")
     return fallback if fallback else fallback_scene("", "")
+
+
+def _cue_out(c):
+    out = {"start": round(c["start"], 3), "end": round(c["end"], 3), "text": c["text"]}
+    if c.get("words"):
+        out["words"] = [{"w": w["w"], "s": round(w["s"], 3)} for w in c["words"]]
+    return out
 
 
 def build_package(job_id, beats, duration, word_timings=None):
@@ -116,8 +128,7 @@ def build_package(job_id, beats, duration, word_timings=None):
         "duration": round(duration, 3),
         "audio_url": f"/jobs/{job_id}/audio",
         "beats": out_beats,
-        "captions": [{"start": round(c["start"], 3), "end": round(c["end"], 3), "text": c["text"]}
-                     for c in cues],
+        "captions": [_cue_out(c) for c in cues],
     }
 
 
@@ -125,8 +136,22 @@ def prepare(job_id, beats, narration_path, music_path, word_timings):
     """Build and store the package and the mixed audio for a job."""
     os.makedirs(PACKAGE_DIR, exist_ok=True)
     os.makedirs(os.path.dirname(audio_path(job_id)), exist_ok=True)
-    duration = build_mixed_audio(narration_path, music_path, audio_path(job_id))
+    # The package (and its timeline) comes first, so the sound effects can be
+    # placed on its cuts and impacts before the final mix.
+    duration = _probe_duration(narration_path)
     package = build_package(job_id, beats, duration, word_timings)
+    sfx_path = None
+    try:
+        from app.services import sfx
+
+        sfx_path = sfx.render_track(sfx.events_for(package["beats"]), duration, audio_path(job_id) + ".sfx.wav")
+    except Exception:
+        logger.exception("Sound effects failed; mixing without them")
+    try:
+        build_mixed_audio(narration_path, music_path, audio_path(job_id), sfx_path)
+    finally:
+        if sfx_path and os.path.exists(sfx_path):
+            os.remove(sfx_path)
 
     # word_timings stay server-side: the client has no use for them (it gets
     # finished caption cues), but the server-render fallback does.

@@ -37,6 +37,9 @@ COLOR_GRADE = (
 # amplitude halving puts the music well beneath the voice without vanishing
 # in quiet passages.
 MUSIC_VOLUME_DB = -20
+# How much louder the bed sits between lines, since ducking pulls it back
+# down under speech.
+MUSIC_DUCK_HEADROOM_DB = 6
 
 # CRF 30 + slow preset cuts output size by ~66% vs libx264's untuned defaults
 # (CRF 23, medium preset), measured on a 20s 720x1280 test clip (2.58MB vs
@@ -180,6 +183,8 @@ def _cues_from_word_timings(word_timings: list, duration: float, max_chars=MAX_C
             "start": start,
             "end": max(end, start + 0.1),
             "text": " ".join(timing["word"] for timing in chunk),
+            # each word's own start, for captions that light up word by word
+            "words": [{"w": timing["word"], "s": timing["start"]} for timing in chunk],
         })
     return cues
 
@@ -319,26 +324,37 @@ def _plan_shots(beats, audio_duration):
     return shots
 
 
-def audio_filter_parts(narration_idx, music_idx, fade_out_start):
+def audio_filter_parts(narration_idx, music_idx, fade_out_start, sfx_idx=None):
     """The audio half of the filter graph, shared by every render path:
-    optional music bed under the narration, then loudness normalization.
-    Ends at the [aout] label."""
+    narration, an optional music bed ducked under it, optional sound effects,
+    then loudness normalization. Ends at the [aout] label."""
     parts = []
+    voice = f"[{narration_idx}:a]"
+    inputs = []
     if music_idx is not None:
-        # A flat volume cut, not dynamic ducking - simpler and reliable, at a
-        # level low enough that narration stays intelligible under it. amix
-        # halves each input's amplitude by default (duration=first keeps the
-        # output at the narration's length rather than the looped music's), so
-        # that is compensated back out after.
+        # The music sits louder than it could under a flat cut and is pushed
+        # down by the narration itself (sidechain compression): it ducks while
+        # someone speaks and swells back in the pauses, the way an editor rides
+        # a music bed by hand.
+        parts.append(f"{voice}asplit=2[voice][key]")
         parts.append(
-            f"[{music_idx}:a]volume={MUSIC_VOLUME_DB}dB,"
+            f"[{music_idx}:a]volume={MUSIC_VOLUME_DB + MUSIC_DUCK_HEADROOM_DB}dB,"
             f"afade=t=out:st={fade_out_start:.3f}:d={FADE_SECONDS}[music]"
         )
-        parts.append(
-            f"[{narration_idx}:a][music]amix=inputs=2:duration=first,volume=2[amixed]"
-        )
+        parts.append("[music][key]sidechaincompress=threshold=0.03:ratio=3:attack=20:release=450:makeup=1[ducked]")
+        inputs = ["[voice]", "[ducked]"]
     else:
-        parts.append(f"[{narration_idx}:a]anull[amixed]")
+        inputs = [voice]
+    if sfx_idx is not None:
+        inputs.append(f"[{sfx_idx}:a]")
+
+    if len(inputs) == 1:
+        parts.append(f"{inputs[0]}anull[amixed]")
+    else:
+        # normalize=0: keep each input at its own level (amix would otherwise
+        # divide them all by the input count). duration=first keeps the
+        # narration's length rather than the looped music's.
+        parts.append(f"{''.join(inputs)}amix=inputs={len(inputs)}:duration=first:normalize=0[amixed]")
 
     # YouTube (and most platforms) target -14 LUFS integrated loudness and turn
     # down anything louder - a video mixed hotter than that gets quietly

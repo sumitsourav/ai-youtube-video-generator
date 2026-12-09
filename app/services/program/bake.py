@@ -106,6 +106,58 @@ def _visible(baked, node_id, i, by_id):
     return True
 
 
+def _radius(n, baked, i):
+    """Rough bounding-sphere radius and centre lift for a shape or prop."""
+    a = n["args"]
+    merged = {**baked["init"].get(n["id"], {}), **{k: _series(v, i) for k, v in baked["tracks"].get(n["id"], {}).items()}}
+    scale = max(abs(merged.get("sx", 1)), abs(merged.get("sy", 1)), abs(merged.get("sz", 1)))
+    if n["kind"] == "shape":
+        kind = n["sub"]
+        if kind in ("box", "prism"):
+            r = max(a) / 2
+        elif kind == "ball":
+            r = a[0]
+        elif kind == "cyl":
+            r = max(a[0], a[1], a[2] / 2)
+        elif kind == "cone":
+            r = max(a[0], a[1] / 2)
+        else:
+            r = 0.5
+        return r * scale, 0.0
+    if n["kind"] == "prop":
+        if n["sub"] == "house":
+            return max(a[:3]) / 2 * scale, a[1] / 2 * scale
+        if n["sub"] in ("tree", "pine"):
+            return a[0] / 3 * scale, a[0] / 2 * scale
+    return 0.0, 0.0
+
+
+def _blocking(baked, nodes, by_id, c, i):
+    """Describe a solid object the camera is inside, or one sitting on the line
+    between the camera and its target close to the camera; None if clear."""
+    cx, cy, cz = c["x"], c["y"], c["z"]
+    dx, dy, dz = c["tx"] - cx, c["ty"] - cy, c["tz"] - cz
+    length2 = dx * dx + dy * dy + dz * dz or 1
+    for n in nodes:
+        if n["kind"] not in ("shape", "prop") or not _visible(baked, n["id"], i, by_id):
+            continue
+        r, lift = _radius(n, baked, i)
+        if r < 0.35:
+            continue
+        wx, wy, wz = _world(baked, n["id"], i, by_id)
+        wy += lift
+        px, py, pz = wx - cx, wy - cy, wz - cz
+        name = n["sub"] or n["kind"]
+        if px * px + py * py + pz * pz < (r * 0.9) ** 2:
+            return f"inside the {name} at ({wx:.1f}, {wy:.1f}, {wz:.1f})"
+        k = (px * dx + py * dy + pz * dz) / length2          # 0 at camera, 1 at target
+        if 0.0 < k < 0.6:
+            qx, qy, qz = px - k * dx, py - k * dy, pz - k * dz
+            if qx * qx + qy * qy + qz * qz < (r * 0.75) ** 2:
+                return f"looking straight into the {name} at ({wx:.1f}, {wy:.1f}, {wz:.1f}), which blocks the view of the target"
+    return None
+
+
 def validate(baked):
     """Raise ProgramError (with a fix-it message) if the scene would look broken."""
     nodes = baked["nodes"]
@@ -144,6 +196,11 @@ def validate(baked):
             if cosang > math.cos(math.radians(24)) and vl < 90:
                 seen_something = True
                 break
+        blocker = _blocking(baked, nodes, by_id, c, i)
+        if blocker:
+            raise ProgramError(
+                f"at t={t:.1f}s the camera is {blocker} - move the camera or the object so the view to the target is clear"
+            )
     if not seen_something:
         raise ProgramError("at the sampled moments the camera never points at any object: aim s.cam.set(...) at the story's subject")
 

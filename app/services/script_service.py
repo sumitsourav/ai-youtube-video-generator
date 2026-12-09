@@ -53,6 +53,7 @@ _PROVIDERS = [
             "gemini-2.5-flash-lite",
         ],
         "extra": {},
+        "vision": True,
     },
     {
         "name": "google-gemini-2",
@@ -65,6 +66,7 @@ _PROVIDERS = [
             "gemini-2.5-flash-lite",
         ],
         "extra": {},
+        "vision": True,
     },
     {
         "name": "openrouter",
@@ -151,6 +153,40 @@ def _complete(prompt: str, max_tokens: int) -> str:
                 logger.warning("Provider %s failed, trying next: %s", label, exc)
 
     raise RuntimeError(f"All LLM providers failed: {'; '.join(errors)}")
+
+
+def _complete_vision(prompt: str, image_jpeg: bytes, max_tokens: int) -> str:
+    """Like _complete, with one image attached, tried only on providers whose
+    models can see. Used by the scene critic to look at rendered frames."""
+    import base64
+
+    url = "data:image/jpeg;base64," + base64.b64encode(image_jpeg).decode()
+    errors = []
+    for provider in _PROVIDERS:
+        if not provider.get("vision") or not provider["api_key"]:
+            continue
+        client = OpenAI(api_key=provider["api_key"], base_url=provider["base_url"])
+        for model in provider["models"]:
+            label = f"{provider['name']}/{model}"
+            try:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": [
+                        {"type": "text", "text": prompt},
+                        {"type": "image_url", "image_url": {"url": url}},
+                    ]}],
+                    max_tokens=max_tokens,
+                    **provider["extra"],
+                )
+                content = response.choices[0].message.content
+                if content and content.strip():
+                    logger.info("Vision review via %s", label)
+                    return content
+                errors.append(f"{label}: empty response")
+            except Exception as exc:
+                errors.append(f"{label}: {exc}")
+                logger.warning("Vision provider %s failed, trying next: %s", label, exc)
+    raise RuntimeError(f"All vision providers failed: {'; '.join(errors)}")
 
 
 # Measured narration pace per engine (real audio duration / word count from a

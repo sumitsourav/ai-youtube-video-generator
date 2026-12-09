@@ -238,14 +238,15 @@ def _add_programs(beats, seconds, complete, headroom_tokens):
     checked at an estimated length now and baked at the real one when the
     package is built; the directed story scene stays attached as its fallback,
     so a beat whose program fails still renders as before."""
-    from app.services.program.script import generate_programs
+    from app.services.program.script import produce_programs
+    from app.services.script_service import _complete_vision
 
     infos = []
     for b in beats:
         scene = b["scene"] if b["scene"].get("type") == "story" else {}
         infos.append({"text": b["text"], "seconds": seconds, "place": scene.get("place"), "time": scene.get("time"), "cast": scene.get("cast", [])})
     try:
-        codes = generate_programs(infos, complete, headroom_tokens)
+        codes = produce_programs(infos, complete, _complete_vision, headroom_tokens)
     except Exception:
         logger.exception("Scene programs failed; keeping the directed story scenes")
         return

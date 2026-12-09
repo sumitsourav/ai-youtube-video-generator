@@ -40,7 +40,7 @@ export class Hud {
     const r = (x) => Math.round(x * 50) / 50;
     const sig = [
       state.title || '', r(state.titleAlpha ?? 1), state.banner?.text || '', state.banner?.accent || '',
-      r(state.banner?.alpha ?? 0), r(state.veil ?? 0), state.caption?.text || '', r(state.caption?.pop ?? 1),
+      r(state.banner?.alpha ?? 0), r(state.veil ?? 0), state.caption?.text || '', r(state.caption?.pop ?? 1), state.caption?.active ?? -2, r(state.caption?.wordPop ?? 0),
     ].join('|');
     if (sig === this.signature) return;
     this.signature = sig;
@@ -84,6 +84,7 @@ export class Hud {
 
   drawCaption(caption) {
     if (!caption || !caption.text) return;
+    if (caption.words) { this.drawKineticCaption(caption); return; }
     const ctx = this.ctx;
     const f = font('700', 50);
     const lines = wrap(ctx, caption.text, f, W - 90).slice(0, 2);
@@ -111,6 +112,58 @@ export class Hud {
     ctx.restore();
   }
 }
+
+Hud.prototype.drawKineticCaption = function drawKineticCaption(caption) {
+  // Word by word: the word being spoken turns yellow and pops; words already
+  // said stay white, words still to come are dimmed. Laid out by hand so each
+  // word can be styled on its own.
+  const ctx = this.ctx;
+  const f = font('700', 52);
+  ctx.font = f;
+  const space = ctx.measureText(' ').width;
+  const maxW = W - 90;
+  const lines = [[]];
+  let lineW = 0;
+  caption.words.forEach((w, i) => {
+    const ww = ctx.measureText(w).width;
+    if (lines[lines.length - 1].length && lineW + space + ww > maxW && lines.length < 2) { lines.push([]); lineW = 0; }
+    lines[lines.length - 1].push({ w, i, ww });
+    lineW += (lineW ? space : 0) + ww;
+  });
+  const lineH = 64;
+  const scale = 0.92 + 0.08 * easeOut(caption.pop ?? 1);
+  const cx = W / 2;
+  const cy = LAYOUT.captionBottom - ((lines.length - 1) * lineH) / 2 - 16;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  ctx.translate(-cx, -cy);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  lines.forEach((line, li) => {
+    const total = line.reduce((a, x) => a + x.ww, 0) + space * (line.length - 1);
+    let x = cx - total / 2;
+    const y = cy - ((lines.length - 1) * lineH) / 2 + li * lineH + 17;
+    line.forEach(({ w, i, ww }) => {
+      const isActive = i === caption.active;
+      const said = i < caption.active;
+      const s = isActive ? 1 + 0.07 * (1 - easeOut(caption.wordPop ?? 1)) + 0.03 : 1;
+      ctx.save();
+      ctx.translate(x + ww / 2, y - 18);
+      ctx.scale(s, s);
+      ctx.translate(-(x + ww / 2), -(y - 18));
+      ctx.lineWidth = 12;
+      ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+      ctx.strokeText(w, x, y);
+      ctx.fillStyle = isActive ? '#ffd93a' : said ? '#ffffff' : 'rgba(255,255,255,0.72)';
+      ctx.fillText(w, x, y);
+      ctx.restore();
+      x += ww + space;
+    });
+  });
+  ctx.restore();
+};
 
 // kept for callers that want to size boxes the same way the HUD does
 export { roundRect };
