@@ -5,14 +5,40 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: PEXELS_API_KEY
-        sync: false
-      - key: GOOGLE_API_KEY
-        sync: false
+      # login sessions: Render generates a random value once and keeps it
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: HTTPS_ONLY_COOKIES
+        value: "true"
+
+      # voice: free neural voices with exact word timings (falls back to gTTS)
       - key: TTS_ENGINE
-        value: gtts
+        value: edge
       - key: TTS_LANGUAGE
         value: en
+
+      # self-hosted model on Modal, tried before the free providers. The URL may
+      # be given with or without /v1.
+      - key: MODAL_LLM_URL
+        sync: false
+      - key: MODAL_LLM_MODEL
+        sync: false
+      - key: MODAL_LLM_TOKEN
+        sync: false
+
+      # free-tier fallbacks: set at least one of these if Modal is not set
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY_2
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: HUGGINGFACE_API_KEY
+        sync: false
+
+      # finished videos go to Backblaze B2 (the disk here is wiped on redeploy)
       - key: B2_KEY_ID
         sync: false
       - key: B2_APPLICATION_KEY
@@ -20,4 +46,10 @@ services:
       - key: B2_BUCKET_NAME
         sync: false
       - key: B2_ENDPOINT
+        sync: false
+
+      # optional: background music and stock footage
+      - key: JAMENDO_CLIENT_ID
+        sync: false
+      - key: PEXELS_API_KEY
         sync: false

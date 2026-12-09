@@ -5,6 +5,7 @@ WORKDIR /app
 # ffmpeg is required by moviepy for video rendering.
 # espeak-ng (+ its espeak-compatible shim) is required by pyttsx3 for offline TTS.
 # Prefer TTS_ENGINE=gtts in production - it needs no native library, only outbound internet.
+# build-essential compiles quickjs (the scene-program sandbox), which has no wheel on every platform.
 # libegl1 is skia-python's one runtime requirement (it draws the animated tutorials);
 # without it `import skia` fails.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -12,6 +13,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     espeak-ng \
     espeak-ng-espeak \
     libegl1 \
+    build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
