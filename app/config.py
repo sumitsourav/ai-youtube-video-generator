@@ -18,7 +18,9 @@ CEREBRAS_API_KEY = os.getenv("CEREBRAS_API_KEY")
 # MODAL_LLM_TOKEN are set it is tried before every free provider.
 # MODAL_LLM_URL is the endpoint's base URL ending in /v1; MODAL_LLM_TOKEN is the
 # proxy-auth credential as "<token id>.<token secret>" (sent as a Bearer token).
-MODAL_LLM_URL = os.getenv("MODAL_LLM_URL")
+_modal_url = (os.getenv("MODAL_LLM_URL") or "").strip().rstrip("/")
+# OpenAI-style calls live under /v1; add it if the setting was pasted without it.
+MODAL_LLM_URL = (_modal_url if _modal_url.endswith("/v1") else _modal_url + "/v1") if _modal_url else None
 MODAL_LLM_TOKEN = os.getenv("MODAL_LLM_TOKEN")
 MODAL_LLM_MODEL = os.getenv("MODAL_LLM_MODEL")
 
