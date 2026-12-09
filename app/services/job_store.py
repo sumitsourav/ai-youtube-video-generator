@@ -20,11 +20,11 @@ _ALLOWED_UPDATE_FIELDS = {
 }
 
 
-def create_job(job_id: str, topic: str, status: str, created_at: str, user_id: int, length_minutes: int, template: str = None):
+def create_job(job_id: str, topic: str, status: str, created_at: str, user_id: int, length_minutes: int, template: str = None, video_type: str = None):
     with closing(connect()) as conn:
         conn.execute(
-            "INSERT INTO jobs (job_id, user_id, topic, status, created_at, length_minutes, template) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (job_id, user_id, topic, status, created_at, length_minutes, template),
+            "INSERT INTO jobs (job_id, user_id, topic, status, created_at, length_minutes, template, video_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (job_id, user_id, topic, status, created_at, length_minutes, template, video_type),
         )
         conn.commit()
 

@@ -210,7 +210,7 @@ def generate_story_beats(topic, length_minutes, style, complete, word_target, be
     target_words = word_target(length_minutes)
     n = beat_count(length_minutes)
     per_beat = max(24, round(target_words / n))
-    prompt = guide.prompt(topic, guide.pick_shape(topic), n, per_beat, target_words, round(length_minutes * 60 / n))
+    prompt = guide.prompt(topic, guide.pick_shape(topic), n, per_beat, target_words, round(length_minutes * 60 / n), style.get("notes"))
     text = complete(prompt, max_tokens=target_words * 3 + headroom_tokens + n * _SCENE_TOKENS_PER_BEAT)
 
     cast, parsed = parse_story(text)
@@ -228,12 +228,12 @@ def generate_story_beats(topic, length_minutes, style, complete, word_target, be
             spec = {"type": "story", "title": "", "place": "meadow", "time": "day", "cast": cast[:3], "shots": finish_shots([], cast[:3])}
         beats.append({"text": narration, "scene": spec or fallback_scene(narration), "title": ""})
     if style.get("programs"):
-        _add_programs(beats, round(length_minutes * 60 / n), complete, headroom_tokens)
+        _add_programs(beats, round(length_minutes * 60 / n), complete, headroom_tokens, style.get("notes"))
     script = "\n\n".join(b["text"] for b in beats)
     return script, beats
 
 
-def _add_programs(beats, seconds, complete, headroom_tokens):
+def _add_programs(beats, seconds, complete, headroom_tokens, notes=None):
     """Upgrade each beat with a model-written scene program. The program is
     checked at an estimated length now and baked at the real one when the
     package is built; the directed story scene stays attached as its fallback,
@@ -246,7 +246,7 @@ def _add_programs(beats, seconds, complete, headroom_tokens):
         scene = b["scene"] if b["scene"].get("type") == "story" else {}
         infos.append({"text": b["text"], "seconds": seconds, "place": scene.get("place"), "time": scene.get("time"), "cast": scene.get("cast", [])})
     try:
-        codes = produce_programs(infos, complete, _complete_vision, headroom_tokens)
+        codes = produce_programs(infos, complete, _complete_vision, headroom_tokens, notes)
     except Exception:
         logger.exception("Scene programs failed; keeping the directed story scenes")
         return

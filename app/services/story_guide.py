@@ -102,7 +102,7 @@ Places: {places}. Times: {times}. Expressions: {expressions}. Arms: {arms}. Size
 Every SCENE is one line of compact valid JSON. Use only the words listed above. Only cast ids may appear in "present", "focus" and "acts"."""
 
 
-def prompt(topic, shape, beats, per_beat_words, target_words, per_beat_seconds):
+def prompt(topic, shape, beats, per_beat_words, target_words, per_beat_seconds, notes=None):
     story_shape = SHAPES.get(shape) or SHAPES["chain"]
     fmt = _FORMAT.format(
         roles=", ".join(ROLES), hats=", ".join(HATS), places=", ".join(PLACES), times=", ".join(TIMES),
@@ -116,7 +116,7 @@ It is told in exactly {beats} beats. Each beat's narration is about {per_beat_wo
 Story shape to use:
 {story_shape}
 
-{SCRIPT_RULES}
+{(notes + chr(10)) if notes else ''}{SCRIPT_RULES}
 
 {DIRECTING_RULES}
 

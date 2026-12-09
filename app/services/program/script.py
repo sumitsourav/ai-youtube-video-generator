@@ -210,7 +210,7 @@ REACTIONS: which character feels what, and when (expression and gesture).
 Plain text, concise: at most 120 words per beat."""
 
 
-def _direct(infos, complete, headroom_tokens):
+def _direct(infos, complete, headroom_tokens, notes=None):
     beats = "\n".join(
         f"BEAT {i} (~{info['seconds']}s, suggested {info.get('time', 'day')} in the {info.get('place', 'meadow')}): {info['text']}"
         for i, info in enumerate(infos, 1)
@@ -223,6 +223,8 @@ def _direct(infos, complete, headroom_tokens):
 
     prompt = (_DIRECTOR.replace("__PROPS__", ", ".join(PROP_KINDS)).replace("__ROLES__", ", ".join(guide.ROLES))
               .replace("__HATS__", ", ".join(guide.HATS)).replace("__PLACES__", ", ".join(guide.PLACES)).replace("__BEATS__", beats))
+    if notes:
+        prompt = notes + "\n" + prompt
     text = complete(prompt, max_tokens=260 * len(infos) + 600 + headroom_tokens)
     return parse_direction(text, len(infos))
 
@@ -350,7 +352,7 @@ def _revise(codes, infos, bible, plans, review, complete, headroom_tokens):
     return codes
 
 
-def produce_programs(infos, complete, complete_vision=None, headroom_tokens=0):
+def produce_programs(infos, complete, complete_vision=None, headroom_tokens=0, notes=None):
     """The full pipeline: director -> writer (+repair) -> rendered-frame critic
     -> reviser. Every stage after the writer is best-effort: if it fails, the
     programs from the stage before are used."""
@@ -358,7 +360,7 @@ def produce_programs(infos, complete, complete_vision=None, headroom_tokens=0):
         return []
     bible, plans = None, None
     try:
-        bible, plans = _direct(infos, complete, headroom_tokens)
+        bible, plans = _direct(infos, complete, headroom_tokens, notes)
     except Exception:
         logger.exception("Director stage failed; writing scenes without a style bible")
     codes = _write_and_repair(infos, complete, headroom_tokens, bible, plans)

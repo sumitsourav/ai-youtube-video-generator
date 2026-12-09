@@ -21,7 +21,7 @@ from app.services.auth_store import create_user, get_user_by_id, get_user_by_use
 from app.services import browser_render
 from app.services.db import init_db
 from app.services.job_store import create_job, delete_job, get_job, list_all_jobs, list_jobs, update_job
-from app.services.script_service import generate_script_and_keywords
+from app.services.script_service import _complete, generate_script_and_keywords
 from app.services.storage_service import (
     delete_video,
     get_download_url,
@@ -29,6 +29,7 @@ from app.services.storage_service import (
     upload_video,
 )
 from app.services.topic_wise_video import topic_wise_video
+from app.services.video_style import BASE_TEMPLATE, style_for
 from app.services.templates import DEFAULT_TEMPLATE, TEMPLATES, get_template, template_choices
 from app.services.trends_service import DEFAULT_GEO, trending_topics
 from app.services.tts_service import generate_audio
@@ -85,6 +86,8 @@ STATIC_DIR = os.path.join(os.path.dirname(__file__), "static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 MAX_TOPIC_LENGTH = 200
+MAX_BRIEF_LENGTH = 1000
+MAX_VIDEO_TYPE_LENGTH = 200
 MIN_PASSWORD_LENGTH = 8
 MAX_USERNAME_LENGTH = 50
 MIN_LENGTH_MINUTES = 1
@@ -167,14 +170,14 @@ def auth_me(current_user: dict = Depends(get_current_user)):
 # video pipeline
 # ---------------------------------------------------------------------------
 
-def _validate_topic(topic: str) -> str:
+def _validate_topic(topic: str, limit: int = MAX_TOPIC_LENGTH) -> str:
     topic = topic.strip()
     if not topic:
         raise HTTPException(status_code=400, detail="topic must not be empty")
-    if len(topic) > MAX_TOPIC_LENGTH:
+    if len(topic) > limit:
         raise HTTPException(
             status_code=400,
-            detail=f"topic must be at most {MAX_TOPIC_LENGTH} characters",
+            detail=f"topic must be at most {limit} characters",
         )
     return topic
 
@@ -253,15 +256,17 @@ def _publish_video(job_id: str, video_path: str, duration_seconds: float):
     logger.info("Job %s finished (video_key=%s)", job_id, video_key)
 
 
-def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: str = DEFAULT_TEMPLATE):
+def run_video_pipeline(job_id: str, topic: str, length_minutes: int, video_type: str = ""):
     beats = []
     music_path = None
     audio_path = None
-    style = get_template(template)
     try:
         _set_step(job_id, "generating_script")
+        # The user described the kind of video in their own words: turn that into
+        # this video's narration, visual, music and voice choices.
+        style = style_for(topic, video_type, _complete)
         script, beats = generate_script_and_keywords(
-            topic, length_minutes=length_minutes, template=template
+            topic, length_minutes=length_minutes, style=style
         )
         if not script:
             raise RuntimeError("Script generation returned empty text")
@@ -392,12 +397,11 @@ def generate_video(
     background_tasks: BackgroundTasks,
     topic: str = Query(...),
     length_minutes: int = Query(2, ge=MIN_LENGTH_MINUTES, le=MAX_LENGTH_MINUTES),
-    template: str = Query(DEFAULT_TEMPLATE),
+    video_type: str = Query("", max_length=MAX_VIDEO_TYPE_LENGTH),
     current_user: dict = Depends(get_current_user),
 ):
-    topic = _validate_topic(topic)
-    if template not in TEMPLATES:
-        raise HTTPException(status_code=400, detail=f"unknown template: {template}")
+    topic = _validate_topic(topic, MAX_BRIEF_LENGTH)
+    video_type = video_type.strip()
 
     job_id = uuid.uuid4().hex
     create_job(
@@ -407,10 +411,11 @@ def generate_video(
         datetime.now(timezone.utc).isoformat(),
         user_id=current_user["id"],
         length_minutes=length_minutes,
-        template=template,
+        template=BASE_TEMPLATE,
+        video_type=video_type,
     )
 
-    background_tasks.add_task(run_video_pipeline, job_id, topic, length_minutes, template)
+    background_tasks.add_task(run_video_pipeline, job_id, topic, length_minutes, video_type)
 
     return {
         "job_id": job_id,

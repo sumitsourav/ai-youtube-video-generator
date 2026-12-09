@@ -19,6 +19,7 @@ _JOBS_MIGRATION_COLUMNS = {
     "video_size_bytes": "INTEGER",
     "image_credits": "TEXT",
     "template": "TEXT",
+    "video_type": "TEXT",
 }
 
 _USERS_MIGRATION_COLUMNS = {

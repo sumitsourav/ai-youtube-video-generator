@@ -152,8 +152,13 @@ def _complete(prompt: str, max_tokens: int) -> str:
                     **provider["extra"],
                 )
                 content = response.choices[0].message.content
-                if (not content or not content.strip()) and response.choices[0].finish_reason == "length":
-                    # a reasoning model spent the whole budget thinking: give it room once
+                if response.choices[0].finish_reason == "length" and (
+                    not content or not content.strip() or provider["name"] == "modal"
+                ):
+                    # a reasoning model spent the budget thinking (empty answer) or
+                    # was cut off mid-answer: give it room once. Only our own
+                    # model is retried when partly written, since a free-tier
+                    # provider's retry would cost quota.
                     logger.warning("%s ran out of tokens while thinking (%d); retrying with more", label, max_tokens)
                     response = client.chat.completions.create(
                         model=model,
@@ -297,7 +302,7 @@ def _beat_count(length_minutes):
     return max(4, min(9, length_minutes * 3))
 
 
-def generate_script_and_keywords(topic, length_minutes=2, template=None):
+def generate_script_and_keywords(topic, length_minutes=2, template=None, style=None):
     """Generate the narration already divided into beats, each carrying the
     search phrase for what should be on screen while it's spoken.
 
@@ -313,7 +318,7 @@ def generate_script_and_keywords(topic, length_minutes=2, template=None):
     people or events, so a phrase naming one returns something unrelated
     rather than nothing.
     """
-    style = get_template(template)
+    style = style or get_template(template)
     if style.get("render") in ("coded", "browser"):
         if style.get("script") == "story":
             from app.services.story_script import generate_story_beats as generate_beats

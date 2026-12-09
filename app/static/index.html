@@ -83,6 +83,9 @@
     font-weight: 700;
   }
   form { display: flex; gap: 8px; }
+  #generate-form { flex-wrap: wrap; }
+  #generate-form select { flex: 0 0 auto; }
+  #generate-form button { margin-left: auto; }
   input[type="text"], input[type="password"], input[type="search"] {
     flex: 1;
     background: #0e0f18;
@@ -96,6 +99,22 @@
     outline: 2px solid var(--accent);
     outline-offset: -1px;
   }
+  textarea {
+    background: #0e0f18;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+    resize: vertical;
+    min-height: 64px;
+    flex: 1 1 100%;
+  }
+  .field-label { flex: 1 1 100%; font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; margin-top: 2px; }
+  #video-type { min-height: 44px; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   select {
     background: #0e0f18;
     border: 1px solid var(--border);
@@ -497,7 +516,7 @@
     <div class="topbar">
       <div>
         <h1>AI YouTube Video Generator</h1>
-        <p class="subtitle">Enter a topic and it'll write a script, generate voiceover audio, pull matching stock footage, and render a short video.</p>
+        <p class="subtitle">Say what the video is about and what type you want. The story, voice, music and look are all tuned to match.</p>
       </div>
       <div class="topbar-user">
         <span id="topbar-username"></span>
@@ -511,8 +530,12 @@
       <div class="card">
         <h2>New Generation</h2>
         <form id="generate-form">
-          <input type="text" id="topic" placeholder="e.g. the history of the printing press" maxlength="200" required />
-          <select id="template-select" title="Video style"></select>
+          <label class="field-label" for="topic">What is the video about?</label>
+          <textarea id="topic" rows="3" maxlength="1000" required
+            placeholder="Describe the subject and anything it must include. e.g. &quot;How a dam holds back a river, with the engineer who spotted a crack&quot;"></textarea>
+          <label class="field-label" for="video-type">What type of video do you want?</label>
+          <textarea id="video-type" rows="2" maxlength="200"
+            placeholder="In your own words: the style, tone and audience. e.g. &quot;a funny explainer for kids&quot;, &quot;a serious documentary&quot;, &quot;a cozy bedtime story&quot;"></textarea>
           <select id="length-minutes">
             <option value="1">~1 min</option>
             <option value="2" selected>~2 min</option>
@@ -695,8 +718,8 @@
 
   const form = document.getElementById("generate-form");
   const topicInput = document.getElementById("topic");
+  const videoTypeInput = document.getElementById("video-type");
   const lengthSelect = document.getElementById("length-minutes");
-  const templateSelect = document.getElementById("template-select");
   const styleNoteEl = document.getElementById("style-note");
   const trendingHeadEl = document.getElementById("trending-head");
   const trendingEl = document.getElementById("trending");
@@ -784,57 +807,37 @@
       const data = await res.json();
       templateCatalog = data.templates;
 
-      // One <optgroup> per category, in the order each first appears, so the
-      // animated styles read as their own section rather than another option.
-      const groups = [];
-      for (const t of data.templates) {
-        let g = groups.find((x) => x.name === t.group);
-        if (!g) { g = { name: t.group, items: [] }; groups.push(g); }
-        g.items.push(t);
-      }
-      templateSelect.innerHTML = groups.map((g) =>
-        `<optgroup label="${escapeHtml(g.name)}">` +
-        g.items.map((t) =>
-          `<option value="${t.id}" title="${escapeHtml(t.description)}"${t.id === data.default ? " selected" : ""}>${escapeHtml(t.label)}</option>`
-        ).join("") + `</optgroup>`
-      ).join("");
       onTemplateChange();
     } catch (err) {
-      /* the select keeps whatever it has; generation still defaults server-side */
+      /* only used to label history and detect browser-rendered jobs */
     }
   }
 
-  // Styles that ship their own topic ideas (the animated tutorials) show
-  // those in place of the trending list, which is about news and culture and
-  // has nothing to offer a "how does DNS work" video.
+  // Starting points that show how the two boxes work together. Each fills both.
+  const BRIEF_EXAMPLES = [
+    { about: "How a dam holds back a river", type: "an animated 3D story for curious adults" },
+    { about: "Why Mondays feel so long", type: "a funny, fast one-minute comedy" },
+    { about: "The history of the printing press", type: "a serious, cinematic documentary" },
+    { about: "How DNS finds a website", type: "a friendly beginner explainer" },
+  ];
+
   function onTemplateChange() {
-    const t = templateCatalog.find((x) => x.id === templateSelect.value);
-    const own = t && t.suggestions && t.suggestions.length ? t.suggestions : null;
-
-    if (t && t.render === "browser") {
-      styleNoteEl.textContent = t.id.startsWith("storyteller_3d")
-        ? "Animated 3D story, drawn in your browser: keep this tab open while it renders (usually under a minute). The story is written by AI: check names, numbers and claims before publishing."
-        : "Cinematic 3D explainer, drawn in your browser: keep this tab open while it renders (usually under a minute). The script is written by AI: check commands and details before relying on them.";
-      styleNoteEl.hidden = false;
-    } else if (t && t.group && t.group.toLowerCase().startsWith("animated")) {
-      styleNoteEl.textContent = "Animated explainer, drawn by code. The script is written by AI: check commands and details before relying on them.";
-      styleNoteEl.hidden = false;
-    } else {
-      styleNoteEl.hidden = true;
-    }
-
-    const topics = own || trendingTopics;
-    trendingHeadEl.innerHTML = own ? "Tutorial ideas &middot; tap to use" : "Trending now &middot; tap to use";
-    trendingList.innerHTML = topics.map((x) =>
+    styleNoteEl.hidden = true;
+    trendingHeadEl.innerHTML = "Ideas &middot; tap to use";
+    trendingList.innerHTML = BRIEF_EXAMPLES.map((x, i) =>
+      `<button type="button" class="trend-chip" data-i="${i}">${escapeHtml(x.about)} &middot; ${escapeHtml(x.type)}</button>`
+    ).concat(trendingTopics.slice(0, 4).map((x) =>
       `<button type="button" class="trend-chip">${escapeHtml(x)}</button>`
-    ).join("");
-    trendingEl.hidden = topics.length === 0;
+    )).join("");
+    trendingEl.hidden = false;
   }
 
   function onTrendClick(event) {
     const chip = event.target.closest(".trend-chip");
     if (!chip) return;
-    topicInput.value = chip.textContent;
+    const example = chip.dataset.i !== undefined ? BRIEF_EXAMPLES[Number(chip.dataset.i)] : null;
+    topicInput.value = example ? example.about : chip.textContent;
+    if (example) videoTypeInput.value = example.type;
     topicInput.focus();
   }
 
@@ -958,13 +961,13 @@
   function regenerateFrom(job) {
     if (!job) return;
     topicInput.value = job.topic;
+    videoTypeInput.value = job.video_type || "";
     lengthSelect.value = String(job.length_minutes || 2);
     topicInput.focus();
     topicInput.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
   trendingList.addEventListener("click", onTrendClick);
-  templateSelect.addEventListener("change", onTemplateChange);
   regenerateBtn.addEventListener("click", () => regenerateFrom(currentJobData));
   regenerateBtnFailed.addEventListener("click", () => regenerateFrom(currentJobData));
 
@@ -1301,6 +1304,10 @@
     }
   }
 
+  topicInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); }
+  });
+
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const topic = topicInput.value.trim();
@@ -1308,7 +1315,7 @@
 
     submitBtn.disabled = true;
     try {
-      const params = new URLSearchParams({ topic, length_minutes: lengthSelect.value, template: templateSelect.value });
+      const params = new URLSearchParams({ topic, length_minutes: lengthSelect.value, video_type: videoTypeInput.value.trim() });
       const res = await fetch(`/generate?${params}`, { method: "POST" });
       if (res.status === 401) { showAuth(); return; }
       if (!res.ok) {
@@ -1317,6 +1324,7 @@
       }
       const data = await res.json();
       topicInput.value = "";
+      videoTypeInput.value = "";
       await loadHistory();
       selectJob(data.job_id);
     } catch (err) {
