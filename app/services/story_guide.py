@@ -67,7 +67,7 @@ Script craft - follow all of these:
 - CAUSE, NOT SEQUENCE: link beats with "so", "but" and "because". If two beats could be swapped without changing the story, they are not a story yet.
 - RAISE THE STAKES: each beat should feel riskier, stranger or more costly than the one before. The quietest beat belongs at the start.
 - CONCRETE OVER ABSTRACT: name a person, an object, a number, a place. "A baker lost 4 hundred loaves" beats "a business suffered losses".
-- SPOKEN, NOT WRITTEN: short sentences, plain words, one idea each. Read it aloud in your head; if you run out of breath, split it. Mix in an occasional very short sentence for punch.
+- SPOKEN, NOT WRITTEN: this is read aloud to someone scrolling. Use contractions (it's, didn't, here's), speak to "you" now and then, keep sentences to about 14 words or fewer and one idea each, and mix in an occasional very short sentence for punch. Ask one real question out loud somewhere in the middle ("So why didn't it fall?"). Read it aloud in your head; if you run out of breath, split it. Write numbers the way you'd say them ("about four hundred", not "400").
 - A TURN: somewhere in the back half, the story must change direction - a reversal, a reveal or a cost. A straight line is a list.
 - LAND IT: finish on a clear final image or a single sentence the viewer will repeat. No summary of what you just said, no "so remember", no "like and subscribe".
 - TRUE FACTS ONLY: this is a retelling, so every name, number and claim must be something you are certain of. If you are not sure of a detail, make it general ("a few hundred") or leave it out. Never invent quotes from real people.
@@ -91,14 +91,17 @@ Reply in exactly this format and nothing else:
 ===CAST===
 {{"cast":[{{"id":"a","role":"townsfolk","variant":0}},{{"id":"b","role":"kid"}}]}}
 ===BEAT===
+DELIVERY: excited
 SCENE: {{"place":"village","time":"day","present":["a","b"],"shots":[{{"at":0,"size":"wide","move":"crane_up","acts":{{"a":{{"expr":"smile"}}}}}},{{"at":0.5,"size":"medium","focus":"b","move":"push_in","acts":{{"b":{{"expr":"shock","arm":"up"}}}}}}]}}
 NARRATION: <the words spoken during this beat>
 ===BEAT===
+DELIVERY: <...>
 SCENE: <the next scene as one line of compact JSON>
 NARRATION: <...>
 
 Cast rules: 2 to 4 characters. "role" is one of {roles}. Optional per character: "variant" (0-5, changes outfit and skin), "hat" ({hats}), "glasses" (true), "color" (a hex jacket colour). Give them distinct looks so viewers can tell them apart. Characters are generic figures: a real person is represented by a role and a hat, never named on screen.
 Places: {places}. Times: {times}. Expressions: {expressions}. Arms: {arms}. Sizes: {sizes}. Angles: {angles}. Moves: {moves}. Effects: {effects}.
+DELIVERY is how the narrator should say this beat, one word: calm (steady, explaining), excited (the hook, a win, a surprise), tense (building danger or doubt), dramatic (the reveal, the cost, the turn), playful (light, funny). Vary it with the story; the first beat is usually excited.
 Every SCENE is one line of compact valid JSON. Use only the words listed above. Only cast ids may appear in "present", "focus" and "acts"."""
 
 

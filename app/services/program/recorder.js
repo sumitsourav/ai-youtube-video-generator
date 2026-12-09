@@ -103,7 +103,7 @@
 
   class Node {
     constructor(id, kind, sub, args) {
-      this.id = id; this.kind = kind; this.sub = sub; this.args = args; this.parent = null;
+      this.id = id; this.kind = kind; this.sub = sub; this.args = args; this.parent = null; this.children = [];
       Object.assign(this, DEFAULTS);
     }
     at(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
@@ -117,6 +117,7 @@
         if (!(c instanceof Node)) fail('add(): expected a node made by s.shape, s.prop, s.actor, s.label or s.group');
         if (c === this) fail('add(): a node cannot contain itself');
         c.parent = this.id;
+        this.children.push(c);
       }
       return this;
     }
@@ -146,6 +147,7 @@
       },
       group: function () { return make('group', '', []); },
       shape: function (kind, opts, color) {
+        if (!SHAPES[kind] && PROPS[kind]) { soft('s.shape("' + kind + '") is a prop: use s.prop(); used it as one'); return s.prop(kind, opts && typeof opts === 'object' ? Object.assign({}, opts, color ? { color: color } : {}) : {}); }
         if (!SHAPES[kind]) fail('shape kind must be one of: ' + Object.keys(SHAPES).join(', '));
         const n = make('shape', kind, canon(SHAPES[kind], opts, 's.shape("' + kind + '")'));
         const given = color === undefined ? (opts && opts.color !== undefined ? opts.color : '#cccccc') : color;

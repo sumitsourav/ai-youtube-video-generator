@@ -292,6 +292,7 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, video_type:
                 output_path=audio_path,
                 target_seconds=length_minutes * 60,
                 voice=style["voice"],
+                beats=[(b["text"], b.get("delivery")) for b in beats],
             )
 
             if fetch_future is not None:

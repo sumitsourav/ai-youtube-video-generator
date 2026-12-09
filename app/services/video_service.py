@@ -329,7 +329,13 @@ def audio_filter_parts(narration_idx, music_idx, fade_out_start, sfx_idx=None):
     narration, an optional music bed ducked under it, optional sound effects,
     then loudness normalization. Ends at the [aout] label."""
     parts = []
-    voice = f"[{narration_idx}:a]"
+    # Narration first gets a broadcast-style clean-up: rumble out, a little
+    # presence for clarity on phone speakers, sibilance tamed, dynamics evened.
+    parts.append(
+        f"[{narration_idx}:a]highpass=f=80,equalizer=f=3200:t=q:w=1.1:g=2.5,deesser=i=0.25,"
+        f"acompressor=threshold=-20dB:ratio=3:attack=8:release=140:makeup=3[vox]"
+    )
+    voice = "[vox]"
     inputs = []
     if music_idx is not None:
         # The music sits louder than it could under a flat cut and is pushed

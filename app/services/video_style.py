@@ -20,7 +20,7 @@ logger = logging.getLogger("ai_video_generator")
 BASE_TEMPLATE = "storyteller_3d_custom"
 
 MOODS = ["cinematic", "quirky", "ambient", "electronic", "happy"]
-VOICES = ["Gregory", "Matthew", "Stephen", "Joanna", "Ruth", "Kendra", "Amy", "Brian"]
+VOICES = ["Gregory", "Matthew", "Stephen", "Guy", "Brian", "Joanna", "Ruth", "Kendra", "Amy", "Ava", "Emma"]
 
 _PROMPT = """A user wants an animated 3D video. They described what it is about and what type of video they want. Decide how to make it fit.
 
@@ -32,7 +32,7 @@ Reply with JSON only:
   "narration": "4-6 short rules for how the narration should sound and be structured to suit this type and subject (tone, humour or seriousness, vocabulary, pacing, how it opens and ends)",
   "visuals": "3-5 short rules for how it should look and move (lighting and time of day, colour mood, camera energy, how big or small the shots are, what the world and characters feel like)",
   "music": one of {moods},
-  "voice": one of {voices} (men: Gregory, Matthew, Stephen, Brian; women: Joanna, Ruth, Kendra, Amy; pick what suits the type)
+  "voice": one of {voices} (men: Gregory warm and steady, Matthew, Stephen, Guy energetic, Brian casual and approachable; women: Joanna, Ruth, Kendra, Amy, Ava expressive and engaging, Emma cheerful and conversational; pick what suits the type)
 }}"""
 
 

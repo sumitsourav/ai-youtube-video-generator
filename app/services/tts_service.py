@@ -55,6 +55,7 @@ class TTSService:
         self.engine = engine or TTS_ENGINE
         self.audio_path = output_path or AUDIO_NAME
         self.target_seconds = target_seconds
+        self.beats = None          # [(text, delivery)] when the caller knows the beats
         self.voice = voice or POLLY_VOICE_ID
         # Populated only by generate_polly, since Polly is the only engine that
         # returns word-level timing. None here means "no exact timings" and
@@ -255,7 +256,19 @@ class TTSService:
         voice = _edge_voice(self.voice)
         rate = EDGE_RATE
         try:
-            self._edge_synthesize(text, voice, rate)
+            # Beat by beat when the beats are known, so each one is delivered to
+            # suit it; otherwise (or if that fails) the whole script in one go.
+            synthesize = self._edge_synthesize
+            if self.beats and len(self.beats) >= 2:
+                synthesize = self._edge_synthesize_beats
+                try:
+                    synthesize(voice, rate)
+                except Exception as err:
+                    print(f"   per-beat delivery failed ({err}); reading the script in one go")
+                    synthesize = self._edge_synthesize
+                    synthesize(text, voice, rate)
+            else:
+                synthesize(text, voice, rate)
             # Same self-correction as Polly: the script's real length is only
             # known once it has been spoken, so measure and correct once.
             if self.target_seconds:
@@ -264,7 +277,10 @@ class TTSService:
                     corrected = _edge_rate_for(rate, actual / self.target_seconds)
                     if corrected != rate:
                         print(f"   {actual:.0f}s vs {self.target_seconds}s target, retrying at {corrected}")
-                        self._edge_synthesize(text, voice, corrected)
+                        if synthesize == self._edge_synthesize_beats:
+                            synthesize(voice, corrected)
+                        else:
+                            synthesize(text, voice, corrected)
         except Exception as err:
             print(f"⚠️  Edge voice failed ({err}); falling back to gTTS")
             self.word_timings = None
@@ -293,6 +309,59 @@ class TTSService:
             raise RuntimeError("the service returned no audio")
         self.word_timings = words
 
+    def _edge_synthesize_beats(self, voice, base_rate):
+        """Speak each beat separately with delivery suited to it (see DELIVERY),
+        leave a deliberate pause after it, and join the pieces. Word times are
+        shifted by where each beat starts, so callers still get one flat list."""
+        import edge_tts
+
+        folder = tempfile.mkdtemp(prefix="edge_beats_")
+        wavs, words, offset = [], [], 0.0
+        try:
+            for i, (text, delivery) in enumerate(self.beats):
+                d_rate, d_pitch, d_volume, gap = DELIVERY.get(delivery, DELIVERY[DEFAULT_DELIVERY])
+                spoken, plan = _speakable(text)
+                mp3 = os.path.join(folder, f"{i}.mp3")
+                marks = []
+
+                async def run(spoken=spoken, mp3=mp3, marks=marks):
+                    comm = edge_tts.Communicate(
+                        spoken, voice, rate=_combine_rate(base_rate, d_rate), pitch=f"{d_pitch:+d}Hz",
+                        volume=f"{d_volume:+d}%", boundary="WordBoundary",
+                    )
+                    with open(mp3, "wb") as handle:
+                        async for chunk in comm.stream():
+                            if chunk["type"] == "audio":
+                                handle.write(chunk["data"])
+                            elif chunk["type"] == "WordBoundary":
+                                marks.append({"word": chunk["text"], "start": chunk["offset"] / 1e7})
+
+                _run_async(run())
+                if not marks or not os.path.exists(mp3) or os.path.getsize(mp3) < 500:
+                    raise RuntimeError(f"beat {i + 1} came back empty")
+                wav = os.path.join(folder, f"{i}.wav")
+                pad = 0 if i == len(self.beats) - 1 else gap
+                subprocess.run(
+                    ["ffmpeg", "-y", "-loglevel", "error", "-i", mp3, "-af", f"apad=pad_dur={pad}",
+                     "-ar", "24000", "-ac", "1", wav],
+                    check=True, capture_output=True,
+                )
+                length = _probe_duration(wav)
+                if not length:
+                    raise RuntimeError(f"beat {i + 1} has no length")
+                words += [{"word": m["word"], "start": m["start"] + offset} for m in _restore_words(marks, plan)]
+                offset += length
+                wavs.append(wav)
+            _concat_audio(wavs, self.audio_path)
+        finally:
+            for name in os.listdir(folder):
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
+            os.rmdir(folder)
+        self.word_timings = words
+
     def list_available_voices(self):
         """List available voices for current engine"""
         if self.engine == "pyttsx3":
@@ -312,8 +381,35 @@ class TTSService:
 _EDGE_VOICE_FOR = {
     "Gregory": "en-US-AndrewNeural", "Matthew": "en-US-GuyNeural", "Stephen": "en-US-ChristopherNeural",
     "Joanna": "en-US-AriaNeural", "Ruth": "en-US-JennyNeural", "Kendra": "en-US-MichelleNeural",
-    "Amy": "en-GB-SoniaNeural", "Brian": "en-GB-RyanNeural",
+    "Amy": "en-GB-SoniaNeural",
+    # Multilingual neural voices: noticeably more natural and expressive.
+    "Ava": "en-US-AvaMultilingualNeural", "Emma": "en-US-EmmaMultilingualNeural",
+    "Brian": "en-US-BrianMultilingualNeural", "Andrew": "en-US-AndrewMultilingualNeural",
+    "Guy": "en-US-GuyNeural", "Christopher": "en-US-ChristopherNeural",
 }
+
+# How each kind of beat is delivered: (rate change in percentage points, pitch in
+# Hz, volume in percent, pause after the beat in seconds). A hook is brisk and
+# bright; dread and reveals slow down, drop and leave room before the next line.
+DELIVERY = {
+    "calm": (-2, 0, 0, 0.25),
+    "excited": (8, 6, 4, 0.15),
+    "tense": (-5, -4, -2, 0.32),
+    "dramatic": (-9, -6, 0, 0.45),
+    "playful": (4, 5, 2, 0.18),
+}
+DEFAULT_DELIVERY = "calm"
+
+# Said as written, a few tech words come out wrong. Each is swapped for a
+# spelling the voice says correctly just before synthesis; the captions keep
+# the original word (see _restore_words).
+_PRONOUNCE = {
+    "kubectl": "kube control", "nginx": "engine x", "SQL": "sequel", "GPU": "G P U", "CPU": "C P U",
+    "API": "A P I", "APIs": "A P Is", "DNS": "D N S", "HTTPS": "H T T P S", "HTTP": "H T T P", "TCP": "T C P",
+    "URL": "U R L", "AWS": "A W S", "JSON": "jason", "CSS": "C S S", "HTML": "H T M L", "IP": "I P",
+    "CI/CD": "C I C D", "GitHub": "Git Hub",
+}
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
 
 
 def _edge_voice(requested):
@@ -324,6 +420,42 @@ def _edge_voice(requested):
     if requested and requested.endswith("Neural"):
         return requested
     return _EDGE_VOICE_FOR.get(requested, EDGE_VOICE)
+
+
+def _speakable(text):
+    """(text to synthesize, plan) for one beat. Strips markdown and emoji and
+    swaps awkward tech words for a spelling the voice says correctly. The plan is
+    [(original word, number of spoken words)] so captions can show what was
+    written (see _restore_words)."""
+    plan, spoken = [], []
+    for raw in text.replace("&", " and ").split():
+        word = _EMOJI.sub("", raw).replace("*", "").replace("#", "").replace("`", "").strip("_")
+        if not word:
+            continue
+        core = word.strip(".,!?;:\"'()")
+        said = word.replace(core, _PRONOUNCE[core], 1) if core in _PRONOUNCE else word
+        plan.append((word, len(said.split())))
+        spoken.append(said)
+    return " ".join(spoken), plan
+
+
+def _restore_words(marks, plan):
+    """The service's word marks relabelled with the beat's original words, when
+    the counts line up (several spoken words that came from one written word
+    collapse to one, at the first one's time). Otherwise the marks as given."""
+    if sum(n for _, n in plan) != len(marks):
+        return marks
+    out, i = [], 0
+    for word, n in plan:
+        out.append({"word": word, "start": marks[i]["start"]})
+        i += n
+    return out
+
+
+def _combine_rate(base, delta_points):
+    """Edge rate string for a base rate with a beat's change applied on top."""
+    factor = (1 + float(base.rstrip("%")) / 100) * (1 + delta_points / 100)
+    return f"{round(max(-35, min(50, (factor - 1) * 100))):+d}%"
 
 
 def _edge_rate_for(rate, factor):
@@ -478,11 +610,12 @@ def _concat_audio(parts, output_path):
 
 
 # Backward compatibility function
-def generate_audio(text, engine=None, output_path=None, target_seconds=None, voice=None):
+def generate_audio(text, engine=None, output_path=None, target_seconds=None, voice=None, beats=None):
     """Returns (audio_path, word_timings). word_timings is a list of
     {"word", "start"} in seconds for engines that report it (Polly); None for
     the others, so callers fall back to estimating caption timing from
     character counts."""
     service = TTSService(engine=engine, output_path=output_path, target_seconds=target_seconds, voice=voice)
+    service.beats = beats
     path = service.generate(text)
     return path, service.word_timings

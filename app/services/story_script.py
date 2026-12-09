@@ -20,6 +20,7 @@ _CAST = "===CAST==="
 _BEAT = "===BEAT==="
 _SCENE = "SCENE:"
 _NARRATION = "NARRATION:"
+_DELIVERY = "DELIVERY:"
 
 _SCENE_TOKENS_PER_BEAT = 420
 _MAX_CAST = 4
@@ -193,6 +194,12 @@ def parse_story(text):
         narration = " ".join(narration.split())
         if not narration:
             continue
+        delivery = ""
+        if _DELIVERY in head:
+            before, _, after = head.partition(_DELIVERY)
+            delivery_line, _, rest = after.partition("\n")
+            delivery = delivery_line.strip().lower().split(" ")[0].strip(".,;:") if delivery_line.strip() else ""
+            head = before + rest
         scene_text = head.split(_SCENE, 1)[1] if _SCENE in head else head
         raw = parse_json_loose(scene_text)
         spec = normalize_story_scene(raw, cast, time) if raw else None
@@ -200,7 +207,7 @@ def parse_story(text):
             logger.warning("Story beat had no usable scene; scene text began: %r", scene_text.strip()[:160])
         else:
             time = spec["time"]
-        beats.append((narration, spec))
+        beats.append((narration, spec, delivery))
     return cast, beats
 
 
@@ -218,19 +225,54 @@ def generate_story_beats(topic, length_minutes, style, complete, word_target, be
         plain = " ".join(text.split())
         if not plain:
             raise RuntimeError("Story script generation returned nothing usable")
-        parsed = [(plain, None)]
+        parsed = [(plain, None, "")]
 
     beats = []
-    for narration, spec in parsed:
+    for narration, spec, delivery in parsed:
         if spec is None and cast:
             # keep the beat on the same stage with a plain camera plan, not a
             # points card that would break the story's look
             spec = {"type": "story", "title": "", "place": "meadow", "time": "day", "cast": cast[:3], "shots": finish_shots([], cast[:3])}
-        beats.append({"text": narration, "scene": spec or fallback_scene(narration), "title": ""})
+        beats.append({"text": narration, "scene": spec or fallback_scene(narration), "title": "", "delivery": delivery})
+    _tighten(beats, target_words, complete)
     if style.get("programs"):
         _add_programs(beats, round(length_minutes * 60 / n), complete, headroom_tokens, style.get("notes"))
     script = "\n\n".join(b["text"] for b in beats)
     return script, beats
+
+
+def _tighten(beats, target_words, complete):
+    """The model sometimes writes far past the word count it was given, and a
+    script that is 40% too long can only be fitted by rushing the voice. When
+    the total is well over, one short call asks for each beat to be cut down,
+    keeping the hook, the turn and the last line. Kept only if the beat count
+    matches and the result really is shorter; otherwise the script is left as is."""
+    total = sum(len(b["text"].split()) for b in beats)
+    if len(beats) < 2 or total <= target_words * 1.25:
+        return
+    per_beat = max(12, round(target_words / len(beats)))
+    numbered = "\n".join(f"{i}. {b['text']}" for i, b in enumerate(beats, 1))
+    prompt = (
+        f"These are the narration lines of a short video, one per beat. They total {total} words; the video must be about {target_words}. "
+        f"Cut each line to about {per_beat} words, keeping the opening hook, the turn and the final line, in the same spoken style "
+        f"(contractions, short sentences). Reply with exactly {len(beats)} lines, numbered the same way, and nothing else.\n\n{numbered}"
+    )
+    try:
+        reply = complete(prompt, max_tokens=total * 3 + 800)
+    except Exception:
+        logger.warning("Tightening the script failed; keeping it as written")
+        return
+    lines = {}
+    for m in re.finditer(r"(?m)^\s*(\d+)[.)]\s*(.+?)\s*$", reply):
+        lines[int(m.group(1))] = m.group(2)
+    if sorted(lines) != list(range(1, len(beats) + 1)):
+        return
+    new_total = sum(len(t.split()) for t in lines.values())
+    if new_total >= total or new_total < target_words * 0.6:
+        return
+    for i, b in enumerate(beats, 1):
+        b["text"] = lines[i]
+    logger.info("Script tightened from %d to %d words (target %d)", total, new_total, target_words)
 
 
 def _add_programs(beats, seconds, complete, headroom_tokens, notes=None):

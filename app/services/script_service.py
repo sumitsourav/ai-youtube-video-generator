@@ -236,9 +236,10 @@ _WORDS_PER_MINUTE_BY_ENGINE = {
     # inside its clamp, not exact.
     "polly": 127,
     "elevenlabs": 140,
-    # Edge neural voices measured at about 168 wpm on a real generated script at
-    # normal rate; the default -8% delivery lands near 155.
-    "edge": 155,
+    # Edge neural voices, per-beat delivery with pauses: measured at about 145 wpm
+    # on real scripts (the model also overshoots its target by ~15%), so 135 is
+    # asked for to land near the requested length without rushing the voice.
+    "edge": 135,
 }
 
 WORDS_PER_MINUTE = _WORDS_PER_MINUTE_BY_ENGINE.get(TTS_ENGINE, 120)
