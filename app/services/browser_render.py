@@ -16,6 +16,7 @@ two-core box, and the user's GPU does the work for free.
 import json
 import logging
 import os
+import re
 import subprocess
 import time
 
@@ -102,6 +103,23 @@ def _cue_out(c):
     return out
 
 
+def _hook_text(beats):
+    """The big text shown as the video opens: the writer's HOOK line, or failing
+    that the first few words of the first sentence."""
+    if not beats:
+        return ""
+    hook = (beats[0].get("hook") or "").strip()
+    if hook:
+        return hook
+    sentence = re.split(r"(?<=[.!?])\s+", beats[0]["text"].strip())[0]
+    if len(sentence.split()) <= 9:
+        return sentence
+    clause = sentence.split(",")[0]
+    if 2 <= len(clause.split()) <= 9:
+        return clause.rstrip(".:;")
+    return " ".join(sentence.split()[:6]) + "..."
+
+
 def build_package(job_id, beats, duration, word_timings=None):
     """Everything the browser needs to draw the video, as plain JSON.
 
@@ -121,6 +139,8 @@ def build_package(job_id, beats, duration, word_timings=None):
 
     cues = caption_cues(script, duration, None, word_timings, max_chars=BROWSER_CAPTION_CHARS)
     return {
+        "hook": _hook_text(beats),
+        "outro": {"cta": "Follow for more", "ask": (beats[-1].get("ask") or "") if beats else ""},
         "version": PACKAGE_VERSION,
         "width": FRAME_WIDTH,
         "height": FRAME_HEIGHT,
@@ -144,7 +164,7 @@ def prepare(job_id, beats, narration_path, music_path, word_timings):
     try:
         from app.services import sfx
 
-        sfx_path = sfx.render_track(sfx.events_for(package["beats"]), duration, audio_path(job_id) + ".sfx.wav")
+        sfx_path = sfx.render_track(sfx.events_for(package["beats"]), duration, audio_path(job_id) + ".sfx.wav", beds=sfx.beds_for(package["beats"]))
     except Exception:
         logger.exception("Sound effects failed; mixing without them")
     try:

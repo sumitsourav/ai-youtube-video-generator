@@ -121,13 +121,80 @@ def events_for(beats):
     return kept
 
 
-def render_track(events, duration, path):
-    """Write a mono WAV of the effects placed at their times. Returns path, or
-    None if there is nothing to play."""
-    if not events:
+BED_LEVEL = 0.03          # RMS of an ambient bed: felt more than heard under the narration
+BED_FADE = 0.5            # seconds a bed takes to fade in and out at a beat boundary
+
+
+def _band_noise(n, lo, hi, seed):
+    """Noise limited to lo..hi Hz, made in the frequency domain (fast, and smooth edges)."""
+    spec = np.fft.rfft(_noise(n, seed))
+    freqs = np.fft.rfftfreq(n, 1 / RATE)
+    gain = np.clip(np.minimum((freqs - lo) / (lo * 0.4 + 1), (hi - freqs) / (hi * 0.4 + 1)), 0, 1)
+    x = np.fft.irfft(spec * gain, n)
+    return x / (np.abs(x).max() or 1)
+
+
+def _slow(n, rate_hz, seed, depth):
+    """A smooth random 1 - depth .. 1 envelope that wanders about rate_hz times a second."""
+    pts = max(4, int(n / RATE * rate_hz * 2) + 2)
+    knots = np.random.default_rng(seed).uniform(1 - depth, 1, pts)
+    return np.interp(np.linspace(0, pts - 1, n), np.arange(pts), knots)
+
+
+def bed(kind, length, seed=5):
+    """A quiet ambient loop for a place: wind, water, night crickets or room tone."""
+    n = int(length * RATE)
+    if kind == "water":
+        x = 0.7 * _band_noise(n, 600, 3500, seed) * _slow(n, 6, seed + 1, 0.55) + 0.5 * _band_noise(n, 100, 500, seed + 2)
+    elif kind == "night":
+        t = np.arange(n) / RATE
+        chirp = (np.sin(2 * np.pi * 4300 * t) * (np.sin(2 * np.pi * 7 * t) > 0.2) * (np.sin(2 * np.pi * 0.9 * t) > -0.2))
+        x = 0.35 * chirp * _slow(n, 0.5, seed + 3, 0.5) + 0.9 * _band_noise(n, 90, 600, seed) * _slow(n, 0.2, seed + 4, 0.6)
+    elif kind == "room":
+        t = np.arange(n) / RATE
+        x = 0.6 * _band_noise(n, 60, 400, seed) + 0.25 * np.sin(2 * np.pi * 110 * t)
+    else:  # wind
+        x = _band_noise(n, 120, 900, seed) * _slow(n, 0.25, seed + 1, 0.7)
+    return x / (np.sqrt(np.mean(x ** 2)) or 1) * BED_LEVEL
+
+
+def _bed_kind(scene):
+    if scene.get("type") == "program":
+        baked = scene.get("baked") or {}
+        place, time = baked.get("place"), ((baked.get("times") or [[0, "day"]])[0][1])
+    else:
+        place, time = scene.get("place"), scene.get("time")
+    if time == "night":
+        return "night"
+    if place == "riverside":
+        return "water"
+    if place == "workshop":
+        return "room"
+    return "wind"
+
+
+def beds_for(beats):
+    """[(start, end, kind)] of ambient sound under each beat."""
+    return [(b["start"], b["end"], _bed_kind(b.get("scene") or {})) for b in beats]
+
+
+def render_track(events, duration, path, beds=None):
+    """Write a mono WAV of the effects (and any ambient beds) placed at their
+    times. Returns path, or None if there is nothing to play."""
+    if not events and not beds:
         return None
     total = int((duration + 1) * RATE)
     track = np.zeros(total)
+    for start, end, kind in beds or []:
+        a, b = int(max(0, start - BED_FADE / 2) * RATE), min(total, int((end + BED_FADE / 2) * RATE))
+        if b <= a:
+            continue
+        seg = bed(kind, (b - a) / RATE + 0.01, seed=int(start * 10) + 5)[: b - a]
+        fade = min(len(seg) // 2, int(BED_FADE * RATE))
+        env = np.ones(len(seg))
+        env[:fade] = np.linspace(0, 1, fade)
+        env[-fade:] = np.linspace(1, 0, fade)
+        track[a:b] += seg * env
     cache = {}
     for i, (t, kind) in enumerate(events):
         make, gain = _SOUNDS[kind]

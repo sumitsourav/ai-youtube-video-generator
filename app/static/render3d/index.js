@@ -13,6 +13,7 @@ import {
   canEncodeAudio, canEncodeVideo,
 } from 'mediabunny';
 import { FPS, H, W, clamp01, span } from './theme.js';
+import { FOV } from './stage.js';
 import { loadFonts } from './draw2d.js';
 import { Stage } from './stage.js';
 import { buildScene } from './scenes.js';
@@ -20,6 +21,9 @@ import { PointsScene } from './cards.js';
 
 const FADE_IN = 0.32;
 const FADE_OUT = 0.22;
+const TRANSITION = 0.26;      // seconds a cut takes to settle: a quick punch-in, plus a white flash when the mood changes
+const OUTRO_SECONDS = 2.6;
+const HOOK_SECONDS = 2.7;
 // Measured at 720x1280 on a 46s render against an 8 Mbps encode of the same frames (SSIM):
 //   600k 0.956 (4.0 MB) | 1.0M 0.974 (6.2 MB) | 1.4M 0.983 (8.4 MB) | 2.0M 0.989 (11.8 MB)
 // 800k was chosen there for B2 egress. The output is now 1080x1920 (2.25x the
@@ -99,6 +103,13 @@ function captionState(cue, t) {
   return state;
 }
 
+/** The time-of-day a beat opens in, to tell when a cut also changes the mood. */
+function moodOf(beat) {
+  const s = beat.scene || {};
+  if (s.type === 'program') return (s.baked && s.baked.times && s.baked.times[0] && s.baked.times[0][1]) || 'day';
+  return s.time || 'day';
+}
+
 function cueAt(cues, t) {
   let lo = 0, hi = cues.length - 1, found = null;
   while (lo <= hi) {
@@ -162,15 +173,32 @@ export async function renderPackage(pkg, opts = {}) {
       scene.update(local);
       const hud = scene.hud(local);
       const cue = cueAt(pkg.captions, t);
+      const camera = scene.camera(local);
+
+      // Cuts: a short punch-in that settles, plus a white flash when the mood of
+      // the story changes. No dips to black, which lose viewers.
+      const sinceCut = idx > 0 ? local : 99;
+      if (sinceCut < TRANSITION) {
+        const k = 1 - sinceCut / TRANSITION;
+        camera.fov = (camera.fov || FOV) * (1 - 0.13 * k * k);
+      }
+      const flash = idx > 0 && moodOf(beats[idx]) !== moodOf(beats[idx - 1]) ? Math.max(0, 0.55 * (1 - sinceCut / 0.16)) : 0;
+
       stage.render({
         t,
         look: scene.look ? scene.look(local) : null,
-        camera: scene.camera(local),
+        camera,
         hud: {
           ...hud,
           titleAlpha: (hud.titleAlpha ?? 1) * envelope,
-          veil: 1 - envelope,
+          veil: 0,
           caption: cue ? captionState(cue, t) : null,
+          hook: pkg.hook && t < HOOK_SECONDS ? { text: pkg.hook, t } : null,
+          progress: t / pkg.duration,
+          outro: pkg.outro && pkg.duration > 12 && t > pkg.duration - OUTRO_SECONDS
+            ? { cta: pkg.outro.cta, ask: pkg.outro.ask, a: span(t, pkg.duration - OUTRO_SECONDS, 0.35) }
+            : null,
+          flash,
         },
       });
 

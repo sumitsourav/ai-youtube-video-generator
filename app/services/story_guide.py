@@ -77,6 +77,7 @@ DIRECTING_RULES = """\
 Directing - each beat is a short scene with a place, a light, the characters present and 2-4 shots:
 - Each beat's shots divide its time: "at" is when the shot begins as a fraction of the beat (the first is 0, the rest ascending). Cut when the narration changes subject, not on a timer.
 - Match the shot to the line. Establish where we are with a "wide". Use a "medium" for people talking or reacting. Use a "close" only for a feeling or a reveal, and save it - used on every beat it stops meaning anything. Use an "insert" for an important object.
+- PACE: this is a short for people who scroll fast. Change the picture at least every 3 seconds on average (a new shot, a new angle, or a new action), and give every beat at least 2 shots. Never leave a static wide on screen for a whole beat.
 - Move the camera for a reason: "push_in" when tension or attention builds; "pull_back" to reveal the bigger picture or show isolation; "crane_up" to show scale or rising consequence; "low_track" to follow movement; "orbit" for a heroic or important figure; "whip" or "snap_zoom" for a sudden surprise; "hold" when stillness is the point. A beat that is all "hold" is dull; one that is all movement is exhausting.
 - Angle carries power: "low" makes someone imposing, "high" makes them small or trapped, "dutch" is for panic or things being wrong. Default to "eye".
 - Set "impact": true on the one shot where something hits, crashes or is revealed - the camera shakes and a comic burst pops beside the character. Use it once or twice in the whole story, never more.
@@ -91,6 +92,7 @@ Reply in exactly this format and nothing else:
 ===CAST===
 {{"cast":[{{"id":"a","role":"townsfolk","variant":0}},{{"id":"b","role":"kid"}}]}}
 ===BEAT===
+HOOK: <7 words or fewer: the on-screen text for the first two seconds>
 DELIVERY: excited
 SCENE: {{"place":"village","time":"day","present":["a","b"],"shots":[{{"at":0,"size":"wide","move":"crane_up","acts":{{"a":{{"expr":"smile"}}}}}},{{"at":0.5,"size":"medium","focus":"b","move":"push_in","acts":{{"b":{{"expr":"shock","arm":"up"}}}}}}]}}
 NARRATION: <the words spoken during this beat>
@@ -101,6 +103,7 @@ NARRATION: <...>
 
 Cast rules: 2 to 4 characters. "role" is one of {roles}. Optional per character: "variant" (0-5, changes outfit and skin), "hat" ({hats}), "glasses" (true), "color" (a hex jacket colour). Give them distinct looks so viewers can tell them apart. Characters are generic figures: a real person is represented by a role and a hat, never named on screen.
 Places: {places}. Times: {times}. Expressions: {expressions}. Arms: {arms}. Sizes: {sizes}. Angles: {angles}. Moves: {moves}. Effects: {effects}.
+HOOK appears only in the first beat: a punchy line of seven words or fewer shown big on screen while the story opens (a bold claim or a question; never the whole first sentence). ASK appears only in the last beat, on its own line before NARRATION: one short question for viewers to answer in the comments ("ASK: Would you have spotted the crack?").
 DELIVERY is how the narrator should say this beat, one word: calm (steady, explaining), excited (the hook, a win, a surprise), tense (building danger or doubt), dramatic (the reveal, the cost, the turn), playful (light, funny). Vary it with the story; the first beat is usually excited.
 Every SCENE is one line of compact valid JSON. Use only the words listed above. Only cast ids may appear in "present", "focus" and "acts"."""
 

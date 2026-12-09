@@ -41,6 +41,8 @@ export class Hud {
     const sig = [
       state.title || '', r(state.titleAlpha ?? 1), state.banner?.text || '', state.banner?.accent || '',
       r(state.banner?.alpha ?? 0), r(state.veil ?? 0), state.caption?.text || '', r(state.caption?.pop ?? 1), state.caption?.active ?? -2, r(state.caption?.wordPop ?? 0),
+      state.hook ? `${state.hook.text}@${Math.round(state.hook.t * 40)}` : '', Math.round((state.progress ?? -1) * 400),
+      state.outro ? `${state.outro.cta}${state.outro.ask}@${Math.round(state.outro.a * 50)}` : '', r(state.flash ?? 0),
     ].join('|');
     if (sig === this.signature) return;
     this.signature = sig;
@@ -55,6 +57,10 @@ export class Hud {
     this.drawTitle(state.title, state.titleAlpha ?? 1);
     this.drawBanner(state.banner);
     this.drawCaption(state.caption);
+    this.drawHook(state.hook);
+    this.drawOutro(state.outro);
+    this.drawProgress(state.progress);
+    if ((state.flash ?? 0) > 0.004) { ctx.fillStyle = `rgba(255,255,255,${clamp01(state.flash)})`; ctx.fillRect(0, 0, LW, LH); }
     this.texture.needsUpdate = true;
   }
 
@@ -163,6 +169,106 @@ Hud.prototype.drawKineticCaption = function drawKineticCaption(caption) {
       x += ww + space;
     });
   });
+  ctx.restore();
+};
+
+// The opening line: big words that pop in one after another over the first
+// two seconds, the way short-form editors open, then clear out of the way.
+const HOOK_SECONDS = 2.7;
+Hud.prototype.drawHook = function drawHook(hook) {
+  if (!hook || !hook.text || hook.t >= HOOK_SECONDS) return;
+  const ctx = this.ctx;
+  const out = 1 - clamp01((hook.t - (HOOK_SECONDS - 0.4)) / 0.4);
+  const words = hook.text.toUpperCase().split(/\s+/).filter(Boolean);
+  ctx.font = font('900', 74);
+  const space = ctx.measureText(' ').width;
+  const maxW = LW - 90;
+  const lines = [[]];
+  let lineW = 0;
+  words.forEach((w, i) => {
+    const ww = ctx.measureText(w).width;
+    if (lines[lines.length - 1].length && lineW + space + ww > maxW) { lines.push([]); lineW = 0; }
+    lines[lines.length - 1].push({ w, i, ww });
+    lineW += (lineW ? space : 0) + ww;
+  });
+  const longest = words.reduce((a, w, i) => (w.length > words[a].length ? i : a), 0);
+  const lineH = 88;
+  const top = 300 - ((lines.length - 1) * lineH) / 2;
+  ctx.save();
+  ctx.globalAlpha = out;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  lines.forEach((line, li) => {
+    const total = line.reduce((a, x) => a + x.ww, 0) + space * (line.length - 1);
+    let x = LW / 2 - total / 2;
+    const y = top + li * lineH;
+    line.forEach(({ w, i, ww }) => {
+      const k = clamp01((hook.t - 0.08 - i * 0.17) / 0.22);
+      if (k > 0) {
+        const s = 0.55 + 0.45 * (1 + 2.7 * (k - 1) ** 3 + 1.7 * (k - 1) ** 2);   // ease-out-back
+        ctx.save();
+        ctx.translate(x + ww / 2, y - 28);
+        ctx.scale(s, s);
+        ctx.translate(-(x + ww / 2), -(y - 28));
+        ctx.lineWidth = 16;
+        ctx.strokeStyle = 'rgba(0,0,0,0.92)';
+        ctx.strokeText(w, x, y);
+        ctx.fillStyle = i === longest ? '#ffd93a' : '#ffffff';
+        ctx.fillText(w, x, y);
+        ctx.restore();
+      }
+      x += ww + space;
+    });
+  });
+  ctx.restore();
+};
+
+// A thin bar along the top that fills as the video plays, so a viewer can see
+// the end coming and stays for it.
+Hud.prototype.drawProgress = function drawProgress(p) {
+  if (p === undefined || p === null || p < 0) return;
+  const ctx = this.ctx;
+  const w = LW - 80;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.beginPath(); roundRect(ctx, 40, 24, w, 7, 3.5); ctx.fill();
+  ctx.fillStyle = '#ffd93a';
+  ctx.beginPath(); roundRect(ctx, 40, 24, Math.max(7, w * clamp01(p)), 7, 3.5); ctx.fill();
+  ctx.restore();
+};
+
+// The last couple of seconds: dim the picture and ask for the follow and a comment.
+Hud.prototype.drawOutro = function drawOutro(outro) {
+  if (!outro || outro.a <= 0) return;
+  const ctx = this.ctx;
+  const a = clamp01(outro.a);
+  ctx.save();
+  ctx.fillStyle = `rgba(8,10,20,${0.5 * a})`;
+  ctx.fillRect(0, 0, LW, LH);
+  const s = 0.85 + 0.15 * easeOut(a);
+  ctx.translate(LW / 2, 560);
+  ctx.scale(s, s);
+  ctx.globalAlpha = a;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  ctx.font = fitFont(ctx, '900', SANS, outro.cta.toUpperCase(), LW - 110, 66, 40);
+  ctx.lineWidth = 14; ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+  ctx.strokeText(outro.cta.toUpperCase(), 0, 0);
+  ctx.fillStyle = '#ffd93a';
+  ctx.fillText(outro.cta.toUpperCase(), 0, 0);
+  if (outro.ask) {
+    const f = font('700', 48);
+    ctx.font = f;
+    const lines = wrap(ctx, outro.ask, f, LW - 150).slice(0, 3);
+    lines.forEach((ln, i) => {
+      ctx.lineWidth = 11; ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+      ctx.strokeText(ln, 0, 90 + i * 62);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(ln, 0, 90 + i * 62);
+    });
+  }
   ctx.restore();
 };
 

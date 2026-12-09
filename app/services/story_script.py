@@ -21,6 +21,8 @@ _BEAT = "===BEAT==="
 _SCENE = "SCENE:"
 _NARRATION = "NARRATION:"
 _DELIVERY = "DELIVERY:"
+_HOOK = "HOOK:"
+_ASK = "ASK:"
 
 _SCENE_TOKENS_PER_BEAT = 420
 _MAX_CAST = 4
@@ -194,6 +196,13 @@ def parse_story(text):
         narration = " ".join(narration.split())
         if not narration:
             continue
+        extras = {}
+        for label, key in ((_HOOK, "hook"), (_ASK, "ask")):
+            if label in head:
+                before, _, after = head.partition(label)
+                line, _, rest = after.partition("\n")
+                extras[key] = " ".join(line.split()).strip("\"' ")[:90]
+                head = before + rest
         delivery = ""
         if _DELIVERY in head:
             before, _, after = head.partition(_DELIVERY)
@@ -207,7 +216,7 @@ def parse_story(text):
             logger.warning("Story beat had no usable scene; scene text began: %r", scene_text.strip()[:160])
         else:
             time = spec["time"]
-        beats.append((narration, spec, delivery))
+        beats.append((narration, spec, delivery, extras))
     return cast, beats
 
 
@@ -225,15 +234,15 @@ def generate_story_beats(topic, length_minutes, style, complete, word_target, be
         plain = " ".join(text.split())
         if not plain:
             raise RuntimeError("Story script generation returned nothing usable")
-        parsed = [(plain, None, "")]
+        parsed = [(plain, None, "", {})]
 
     beats = []
-    for narration, spec, delivery in parsed:
+    for narration, spec, delivery, extras in parsed:
         if spec is None and cast:
             # keep the beat on the same stage with a plain camera plan, not a
             # points card that would break the story's look
             spec = {"type": "story", "title": "", "place": "meadow", "time": "day", "cast": cast[:3], "shots": finish_shots([], cast[:3])}
-        beats.append({"text": narration, "scene": spec or fallback_scene(narration), "title": "", "delivery": delivery})
+        beats.append({"text": narration, "scene": spec or fallback_scene(narration), "title": "", "delivery": delivery, **extras})
     _tighten(beats, target_words, complete)
     if style.get("programs"):
         _add_programs(beats, round(length_minutes * 60 / n), complete, headroom_tokens, style.get("notes"))
