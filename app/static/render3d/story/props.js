@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { ball, box, cone, cyl, place, prism, toon } from './kit.js';
 
-const rng = (seed) => () => {
+export const rng = (seed) => () => {
   seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -16,14 +16,14 @@ const rng = (seed) => () => {
 };
 
 /** A bright, lit surface (screens, lamps, windows, flames). */
-function lit(mesh, color, intensity = 1.0, glow = false) {
+export function lit(mesh, color, intensity = 1.0, glow = false) {
   mesh.material = toon(color, { emissive: new THREE.Color(color), emissiveIntensity: intensity });
   if (glow) mesh.material.userData.glow = true;     // brightens as the light goes down
   mesh.castShadow = false;
   return mesh;
 }
 
-const mix = (a, b, k) => `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}`;
+export const mix = (a, b, k) => `#${new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString()}`;
 
 export function dam(w = 16, h = 6, d = 3, color = '#b8b2a4') {
   const g = new THREE.Group();

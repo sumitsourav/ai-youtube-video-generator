@@ -10,7 +10,9 @@ import {
   rock, table, toon, tree,
 } from './kit.js';
 
-export const PLACES = ['meadow', 'village', 'workshop', 'riverside', 'castle', 'railway'];
+import { SETTINGS, SETTING_NAMES } from './settings.js';
+
+export const PLACES = ['meadow', 'village', 'workshop', 'riverside', 'castle', 'railway', ...SETTING_NAMES];
 
 // deterministic scatter, so a place looks the same every time it is built
 function rng(seed) {
@@ -229,8 +231,9 @@ const BUILDERS = {
 
 /** Build a place, falling back to the meadow for a name the world doesn't have. */
 export function buildPlace(name) {
-  const make = BUILDERS[name] || BUILDERS.meadow;
+  const all = { ...BUILDERS, ...SETTINGS };
+  const make = all[name] || all.meadow;
   const group = make();
-  group.userData.name = BUILDERS[name] ? name : 'meadow';
+  group.userData.name = all[name] ? name : 'meadow';
   return group;
 }

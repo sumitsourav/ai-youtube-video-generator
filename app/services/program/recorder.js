@@ -149,6 +149,7 @@
     const cam = Object.assign({}, CAM_DEFAULT);
     cam.set = function (x, y, z, tx, ty, tz) { cam.x = x; cam.y = y; cam.z = z; cam.tx = tx; cam.ty = ty; cam.tz = tz; return cam; };
     let place = 'meadow';
+    let groundColor = null, skyColors = null, backdropSpec = null;
 
     // ---- framing: s.cam.shot(target, size, opts) --------------------------------
     // The model says WHAT to look at and how big; the camera distance comes from
@@ -262,6 +263,36 @@
         if (name !== 'none' && L.places.indexOf(name) === -1) fail('place must be one of: none, ' + L.places.join(', '));
         place = name;
       },
+      // The set, built on demand for this beat: a ground colour, a sky, a distant
+      // backdrop and props scattered over an area (kept off the stage in front).
+      ground: function (color) { const c = norm(color); if (c) groundColor = c; else soft('s.ground: not a colour'); },
+      sky: function (top, mid, bottom) {
+        const cs = [top, mid || top, bottom || mid || top].map(norm);
+        if (cs.every(Boolean)) skyColors = cs; else soft('s.sky: needs 1 to 3 colours');
+      },
+      backdrop: function (kind, color) {
+        if (['mountains', 'skyline', 'forest', 'hills'].indexOf(kind) === -1) { soft('s.backdrop kind must be mountains, skyline, forest or hills'); return; }
+        backdropSpec = { kind: kind, color: norm(color) || null };
+      },
+      scatter: function (kind, count, opts) {
+        opts = opts || {};
+        if (!PROPS[kind]) fail('s.scatter kind must be a prop: ' + Object.keys(PROPS).join(', '));
+        const n = Math.max(1, Math.min(30, count | 0 || 1));
+        const area = Array.isArray(opts.area) && opts.area.length === 4 ? opts.area.map(Number) : [-30, 30, -30, -8];
+        let seed = (typeof opts.seed === 'number' ? opts.seed : 7) | 0 || 7;
+        const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+        const propOpts = Object.assign({}, opts); delete propOpts.area; delete propOpts.seed;
+        const out = [];
+        for (let i = 0; i < n; i += 1) {
+          let x = 0, z = 0;
+          for (let tries = 0; tries < 6; tries += 1) {
+            x = area[0] + rnd() * (area[1] - area[0]); z = area[2] + rnd() * (area[3] - area[2]);
+            if (!(Math.abs(x) < 5.5 && z > -4)) break;       // not on the stage where characters stand
+          }
+          out.push(s.prop(kind, propOpts).at(x, 0, z).turn(rnd() * 6.28));
+        }
+        return out;
+      },
       group: function () { return make('group', '', []); },
       shape: function (kind, opts, color) {
         if (!SHAPES[kind] && PROPS[kind]) { soft('s.shape("' + kind + '") is a prop: use s.prop(); used it as one'); return s.prop(kind, opts && typeof opts === 'object' ? Object.assign({}, opts, color ? { color: color } : {}) : {}); }
@@ -360,6 +391,7 @@
       place: place, fps: fps, frames: frames, duration: duration,
       nodes: nodes.map((n) => ({ id: n.id, kind: n.kind, sub: n.sub, args: n.args, parent: n.parent })),
       init: init, tracks: tracks, cam: camOut, times: times, warnings: warnings.slice(0, 5),
+      ground: groundColor, sky: skyColors, backdrop: backdropSpec,
     };
   };
 })();

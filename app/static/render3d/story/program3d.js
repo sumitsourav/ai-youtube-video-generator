@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { buildPlace } from './places.js';
+import { backdrop } from './settings.js';
 import {
   ball, banner, barrel, box, bush, cloud, cone, crate, cyl, fence, ground, hay, house, lamp, pine, prism, rock,
   signpost, table, tree,
@@ -96,8 +97,9 @@ export class ProgramScene {
     this.duration = duration;
     this.fps = this.baked.fps;
     this.group = new THREE.Group();
-    if (this.baked.place === 'none') this.group.add(ground('#79c466'));
+    if (this.baked.place === 'none') this.group.add(ground(this.baked.ground || '#79c466'));
     else this.group.add(buildPlace(this.baked.place));
+    if (this.baked.backdrop) this.group.add(backdrop(this.baked.backdrop.kind, this.baked.backdrop.color));
 
     this.holders = new Map();
     this.actors = new Map();
@@ -276,6 +278,11 @@ export class ProgramScene {
     const prev = i > 0 ? times[i - 1][1] : cur;
     const k = smooth(clamp01((t - times[i][0] / this.fps) / 0.8));
     const look = lookFor(prev, cur, cur === prev ? 0 : k);
+    if (this.baked.sky) {
+      look.sky = this.baked.sky;
+      look.fog = { ...look.fog, color: this.baked.sky[1] };
+      look.key += `|${this.baked.sky.join('')}`;
+    }
     this.actors.forEach((a) => a.tint(look.tint));
     if (!this.glows) {
       this.glows = [];
