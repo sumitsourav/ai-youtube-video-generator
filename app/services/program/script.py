@@ -40,14 +40,14 @@ THE KIT (everything available on s):
 - s.group(): an empty holder; group.add(child, ...) moves its children with it.
 - Every node has: x, y, z (position), rx, ry, rz (rotation in radians), sx, sy, sz (scale), visible (true/false), color (hex; recolours a shape), glow (0 off, 1-3 bright), opacity (0-1). Chain helpers: node.at(x,y,z), node.turn(ry), node.scale(sx[,sy,sz]).
 - Actors also have: expr (__EXPR__), arm (__ARMS__ or null) and mode ("stand", "stroll" to walk in place while you move x, "sit", "fall").
-- The camera: s.cam.set(x, y, z, targetX, targetY, targetZ), optionally s.cam.roll (radians, tilt) and s.cam.fov (default 36; larger is wider). Call it EVERY frame in update(t) so it moves through the beat.
+- THE CAMERA: frame every shot with s.cam.shot(target, size, {angle, elev, zoom}) and call it EVERY frame in update(t). target is a node (an actor, a prop, a group) or an array of nodes; size is "close" (an actor's face and shoulders), "medium" (an actor from the knees up), "wide" (the people and the scene around them, favouring the people) or "full" (all of the target, however big). It works out the distance from the target's real size, so you never have to guess coordinates and a shot can never end up inside a wall. angle is a swing around the target in radians (0 = straight on from the front, 0.4 = a little to the right, -0.4 = a little left); elev lifts the camera (0.1 low-ish, 0.5 high looking down); zoom above 1 pushes in. s.cam.roll (radians) tilts and s.cam.fov (default 36) widens. Only use s.cam.set(x, y, z, targetX, targetY, targetZ) for something s.cam.shot cannot do.
 - Helpers: clamp(v, lo, hi), lerp(a, b, k), smooth(k) (eases 0..1), ramp(t, from, to) (0 before, 1 after, eased by you), wobble(t, speed, amount), Math.*.
 
 RULES:
 - y is up. The ground is y = 0. Characters usually stand within x from -5 to 5, z from -3 to 3, facing the camera at positive z. A camera at z about 10 sees a wide shot; z about 5 and y about 1.8 is a close-up of someone at z = 0.
-- The camera must point at what matters each moment: tell the story with 2-4 shots across s.duration (a wide, then closer, then a reaction), cutting by switching positions at chosen times, and gliding with lerp(...) inside a shot. Keep the camera at least 2 units from its target and above y = 0.5.
+- Tell the story with 2-4 shots across s.duration (a wide, then a medium, then a close reaction), cutting by calling s.cam.shot on a different target or size at chosen times, and gliding inside a shot by lerping its angle or zoom (for example angle: lerp(-0.3, 0.3, k)). Every shot must have a subject: usually a character, or the key object the narration is about.
 - SCALE against the 2.3-unit-tall person: a door is 2.6 high, a desk 1.1, a computer screen 0.8 wide, a car 4 long, a house 5 to 8, a rocket 7 to 10 tall, a server rack 2.8, a bridge deck 14 long. Build the thing big enough to read from the camera and in proportion to the characters; a prop that matters should be at least as tall as a person.
-- FRAMING: a close-up of a face is a camera about 4.5 units away at y about 1.9 aimed at y 1.8; a medium shot is about 8 units away; a wide is 14 to 20. When the subject is a big object, pull the camera back far enough to see all of it (distance at least 1.5 times its height). Never put the camera inside or right against a shape.
+- FRAMING: don't make one object so large it fills the screen and hides the people. If the narration is about something huge (a dam, a bridge, a rocket), build it at a readable size (a dam wall 5 to 8 units tall and 12 to 16 wide) and put characters in front of it. A shot of an object with no one in it is a blank wall, so frame it together with a character (s.cam.shot([dam, kid], 'wide')), and use "medium"/"close" on the characters for the rest. Give big objects detail (windows, rails, lights, gates, ripples) instead of one plain slab.
 - update(t) must compute everything from t alone (no counters that accumulate). Use s.duration to pace: let k = t / s.duration.
 - INVENT what the story needs. If the beat talks about a rocket, a server, a bridge or a flood, build it from shapes and props and animate it (a rocket's y rising, a wall's rotation tipping, a light's glow pulsing). Do not stage a generic conversation when the narration describes an event.
 - Make something happen in every beat: things move, change colour or glow, characters react (expr and arm change as the narration's mood changes).
@@ -74,8 +74,9 @@ function scene(s) {
     kid.expr = k < 0.3 ? 'smile' : 'terror';
     kid.arm = k < 0.3 ? null : 'up';
     s.time = k > 0.7 ? 'heat' : 'day';
-    if (k < 0.4) s.cam.set(0, 3, 13, 0, 2, 0);
-    else s.cam.set(lerp(2, 0, smooth(ramp(k, 0.4, 1))), 2 + lift * 0.5, 13, 2, 3 + lift * 0.7, -2);
+    if (k < 0.3) s.cam.shot([kid, rocket], 'wide', {angle: 0.2});
+    else if (k < 0.6) s.cam.shot(kid, 'medium', {angle: lerp(-0.3, 0.2, ramp(k, 0.3, 0.6))});
+    else s.cam.shot(kid, 'close', {zoom: lerp(1, 1.25, ramp(k, 0.6, 1))});
   };
 }
 """

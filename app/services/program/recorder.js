@@ -131,6 +131,85 @@
     cam.set = function (x, y, z, tx, ty, tz) { cam.x = x; cam.y = y; cam.z = z; cam.tx = tx; cam.ty = ty; cam.tz = tz; return cam; };
     let place = 'meadow';
 
+    // ---- framing: s.cam.shot(target, size, opts) --------------------------------
+    // The model says WHAT to look at and how big; the camera distance comes from
+    // the subject's real size, so a shot can't be buried inside a wall or lost
+    // in empty space. Bounds ignore rotation (good enough for framing).
+    const parentOf = (n) => (n.parent ? nodes[Number(n.parent.slice(1))] : null);
+    function worldOf(n) {
+      let x = n.x, y = n.y, z = n.z, p = parentOf(n);
+      while (p) { x = x * p.sx + p.x; y = y * p.sy + p.y; z = z * p.sz + p.z; p = parentOf(p); }
+      return [x, y, z];
+    }
+    function ownSize(n) {
+      const a = n.args;
+      if (n.kind === 'shape') {
+        if (n.sub === 'ball') return [2 * a[0], 2 * a[0], 2 * a[0], 0];
+        if (n.sub === 'cyl') { const r = Math.max(a[0], a[1]); return [2 * r, a[2], 2 * r, 0]; }
+        if (n.sub === 'cone') return [2 * a[0], a[1], 2 * a[0], 0];
+        return [a[0], a[1], a[2], 0];
+      }
+      if (n.kind === 'actor') return [1.0, 2.3, 0.8, 1.15];
+      if (n.kind === 'prop') {
+        if (n.sub === 'house') return [a[0], a[1], a[2], a[1] / 2];
+        if (n.sub === 'tree' || n.sub === 'pine') return [a[0] * 0.55, a[0], a[0] * 0.55, a[0] / 2];
+        if (n.sub === 'fence') return [a[0], 1.1, 0.3, 0.55];
+        if (n.sub === 'crate') return [a[0], a[0], a[0], a[0] / 2];
+        if (n.sub === 'table') return [a[0], 1.1, a[0] * 0.6, 0.55];
+        if (n.sub === 'banner') return [a[1], a[2], 0.2, a[2] / 2];
+        if (n.sub === 'rock') return [2 * a[0], 2 * a[0], 2 * a[0], a[0] * 0.8];
+        if (n.sub === 'bush') return [2 * a[0], 1.6 * a[0], 2 * a[0], a[0] * 0.8];
+        return [1.4, 1.6, 1.4, 0.8];
+      }
+      return [1, 1, 0.2, 0];
+    }
+    function boundsOf(n) {
+      if (n.kind === 'group') {
+        const kids = n.children.filter((c) => c.visible !== false);
+        if (!kids.length) { const w = worldOf(n); return { lo: w.slice(), hi: w.slice() }; }
+        const bs = kids.map(boundsOf);
+        return { lo: [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.lo[i]))), hi: [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.hi[i]))) };
+      }
+      const [w, h, d, lift] = ownSize(n);
+      const p = worldOf(n), cy = p[1] + lift * Math.abs(n.sy);
+      const hx = (w * Math.abs(n.sx)) / 2, hy = (h * Math.abs(n.sy)) / 2, hz = (d * Math.abs(n.sz)) / 2;
+      return { lo: [p[0] - hx, cy - hy, p[2] - hz], hi: [p[0] + hx, cy + hy, p[2] + hz] };
+    }
+    cam.shot = function (target, size, opts) {
+      opts = opts || {};
+      const list = (Array.isArray(target) ? target : [target]).filter((n) => n instanceof Node);
+      if (!list.length) fail('s.cam.shot(target, size): target must be a node made by s.shape, s.prop, s.actor, s.label or s.group');
+      // A shot of a big thing with nobody in it is a blank wall: wides and fulls
+      // bring the nearest character into frame, for scale and a subject.
+      if ((size === 'wide' || size === 'full') && !list.some((n) => n.kind === 'actor')) {
+        const b0 = list.map(boundsOf);
+        const mx = (Math.min(...b0.map((b) => b.lo[0])) + Math.max(...b0.map((b) => b.hi[0]))) / 2;
+        const mz = (Math.min(...b0.map((b) => b.lo[2])) + Math.max(...b0.map((b) => b.hi[2]))) / 2;
+        const near = nodes.filter((n) => n.kind === 'actor' && n.visible !== false)
+          .map((n) => ({ n: n, d: Math.hypot(worldOf(n)[0] - mx, worldOf(n)[2] - mz) })).sort((p, q) => p.d - q.d).slice(0, 2);
+        near.filter((x) => x.d < 22).forEach((x) => list.push(x.n));
+      }
+      const bs = list.map(boundsOf);
+      const lo = [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.lo[i])));
+      const hi = [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.hi[i])));
+      const w = Math.max(hi[0] - lo[0], hi[2] - lo[2]), h = hi[1] - lo[1];
+      const person = list.length === 1 && list[0].kind === 'actor';
+      const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
+      let fy = (lo[1] + hi[1]) / 2, extH, extW;
+      const kind = ['close', 'medium', 'wide', 'full'].indexOf(size) === -1 ? 'medium' : size;
+      if (kind === 'close') { if (person) fy = hi[1] - 0.45; extH = person ? 1.5 : Math.min(h, 2.6) * 1.15; extW = Math.min(w, 3) * 1.1; }
+      else if (kind === 'medium') { if (person) fy = lo[1] + 1.25; extH = person ? 3.0 : Math.min(h * 1.2, 5.5); extW = Math.min(w, 6) * 1.1; }
+      else if (kind === 'wide') { extH = Math.min(Math.max(h * 1.35, 6), 9); extW = Math.min(Math.max(w * 1.25, 7), 13); fy = lo[1] + extH * 0.42; }   // a wide favours the people: a huge object is shown in part, 'full' fits all of it
+      else { extH = h * 1.25 + 0.5; extW = w * 1.15 + 0.5; }
+      const zoom = typeof opts.zoom === 'number' && opts.zoom > 0.2 ? opts.zoom : 1;
+      const dist = Math.max(3.2, Math.min(55, Math.max(extH * 2.8, extW / 0.33) / zoom));
+      const az = typeof opts.angle === 'number' ? opts.angle : 0;
+      const el = typeof opts.elev === 'number' ? Math.max(-0.2, Math.min(0.9, opts.elev)) : (kind === 'wide' ? 0.2 : 0.08);
+      cam.set(cx + dist * Math.sin(az) * Math.cos(el), Math.max(0.7, fy + dist * Math.sin(el)), cz + dist * Math.cos(az) * Math.cos(el), cx, fy, cz);
+      if (typeof opts.fov === 'number') cam.fov = opts.fov;
+      return cam;
+    };
+
     function make(kind, sub, args) {
       if (nodes.length >= MAX_NODES) fail('too many objects (max ' + MAX_NODES + '): reuse shapes or group them');
       const n = new Node('n' + nodes.length, kind, sub, args);
@@ -204,7 +283,19 @@
           series[k][f].push(v);
         });
       });
-      Object.keys(CAM_DEFAULT).forEach((k) => { camSeries[k].push(num(cam[k], 's.cam.' + k, t)); });
+      // A camera the model put too close, too far or under the floor is corrected
+      // rather than failed: the point is a usable picture.
+      const cv = {};
+      Object.keys(CAM_DEFAULT).forEach((k) => { cv[k] = num(cam[k], 's.cam.' + k, t); });
+      const dx = cv.x - cv.tx, dy = cv.y - cv.ty, dz = cv.z - cv.tz;
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.001;
+      const want = Math.max(2.8, Math.min(65, dist));
+      if (want !== dist) {
+        soft('camera distance ' + dist.toFixed(1) + ' corrected to ' + want.toFixed(1));
+        cv.x = cv.tx + (dx / dist) * want; cv.y = cv.ty + (dy / dist) * want; cv.z = cv.tz + (dz / dist) * want;
+      }
+      if (cv.y < 0.7) cv.y = 0.7;
+      Object.keys(CAM_DEFAULT).forEach((k) => { camSeries[k].push(Math.round(cv[k] * 1000) / 1000); });
       timeSeries.push(L.times.indexOf(s.time) === -1 ? 'day' : s.time);
     }
 
