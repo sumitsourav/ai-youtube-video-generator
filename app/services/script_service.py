@@ -251,7 +251,7 @@ def generate_script_and_keywords(topic, length_minutes=2, template=None):
     rather than nothing.
     """
     style = get_template(template)
-    if style.get("render") == "coded":
+    if style.get("render") in ("coded", "browser"):
         from app.services.tutorial_script import generate_tutorial_beats
 
         return generate_tutorial_beats(

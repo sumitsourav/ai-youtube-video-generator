@@ -10,13 +10,15 @@ from datetime import datetime, timezone
 import bcrypt
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import AUDIO_DIR, HTTPS_ONLY_COOKIES, IMAGE_DIR, SESSION_SECRET, VIDEO_DIR
 from app.services.auth_store import create_user, get_user_by_id, get_user_by_username, list_users_with_job_counts
+from app.services import browser_render
 from app.services.db import init_db
 from app.services.job_store import create_job, delete_job, get_job, list_all_jobs, list_jobs, update_job
 from app.services.script_service import generate_script_and_keywords
@@ -43,10 +45,28 @@ if not SESSION_SECRET:
     raise RuntimeError("SESSION_SECRET must be set (see .env.example)")
 
 
+def _expire_unfinished_renders():
+    """Close out browser-rendered jobs that were never finished, and delete
+    what they were holding."""
+    for job_id in browser_render.expired_job_ids():
+        job = get_job(job_id)
+        if job and job["status"] in BROWSER_RENDER_STATES:
+            update_job(
+                job_id,
+                status="failed",
+                error="This video was never rendered and has expired. Generate it again.",
+                finished_at=datetime.now(timezone.utc).isoformat(),
+            )
+        browser_render.discard(job_id)
+        logger.info("Expired unfinished browser render %s", job_id)
+    browser_render.sweep_orphan_uploads(VIDEO_DIR)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    ensure_dirs([IMAGE_DIR, AUDIO_DIR, VIDEO_DIR])
+    ensure_dirs([IMAGE_DIR, AUDIO_DIR, VIDEO_DIR, browser_render.PACKAGE_DIR])
     init_db()
+    _expire_unfinished_renders()
     yield
 
 
@@ -173,8 +193,14 @@ _STEP_LABELS = {
     "generating_audio": "voiceover generation",
     "fetching_videos": "fetching stock footage",
     "rendering_video": "video rendering",
+    "ready_to_render": "waiting for the browser to render",
+    "server_render": "rendering on the server",
     "uploading": "uploading to storage",
 }
+
+# Statuses in which a browser-rendered job is waiting on, or mid-way through,
+# the visitor's tab drawing it.
+BROWSER_RENDER_STATES = ("ready_to_render", "rendering_video")
 
 
 def _set_step(job_id: str, step: str):
@@ -196,9 +222,41 @@ def _discard_source_media(beats):
                 pass
 
 
+def _publish_video(job_id: str, video_path: str, duration_seconds: float):
+    """Make a finished video the job's result: record its length and size
+    (before the B2 upload, which deletes the local copy), upload it if storage
+    is configured, and mark the job done. Shared by every way a video can get
+    finished - the server renderers and the browser upload."""
+    update_job(
+        job_id,
+        actual_duration_seconds=duration_seconds,
+        video_size_bytes=os.path.getsize(video_path),
+    )
+
+    video_key = None
+    if storage_configured():
+        _set_step(job_id, "uploading")
+        video_key = f"{job_id}.mp4"
+        upload_video(video_path, video_key)
+        try:
+            os.remove(video_path)
+        except OSError:
+            logger.warning("Could not remove local copy after upload: %s", video_path)
+
+    update_job(
+        job_id,
+        status="done",
+        video_path=video_path,
+        video_key=video_key,
+        finished_at=datetime.now(timezone.utc).isoformat(),
+    )
+    logger.info("Job %s finished (video_key=%s)", job_id, video_key)
+
+
 def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: str = DEFAULT_TEMPLATE):
     beats = []
     music_path = None
+    audio_path = None
     style = get_template(template)
     try:
         _set_step(job_id, "generating_script")
@@ -212,7 +270,8 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
         # Footage and music don't depend on the audio, so both download in the
         # background while the (much slower) voiceover renders, keeping them
         # off the critical path.
-        coded = style.get("render") == "coded"
+        browser = style.get("render") == "browser"
+        coded = style.get("render") in ("coded", "browser")
         with ThreadPoolExecutor(max_workers=2) as fetch_executor:
             # Code-drawn styles have no footage to fetch: the picture is
             # rendered from each beat's scene spec.
@@ -240,6 +299,14 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
             except Exception:
                 logger.warning("Job %s: background music fetch failed", job_id)
                 music_path = None
+
+        if browser:
+            # The picture is drawn by the visitor's browser. Everything it
+            # needs is prepared here; the job then waits for it.
+            browser_render.prepare(job_id, beats, audio_path, music_path, word_timings)
+            update_job(job_id, status="ready_to_render", last_step="ready_to_render", render_progress=None)
+            logger.info("Job %s is ready for the browser to render", job_id)
+            return
 
         if not coded and not any(beat["clips"] or beat["stills"] for beat in beats):
             raise RuntimeError("No source videos found for this topic")
@@ -271,31 +338,7 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
             word_timings=word_timings,
             music_path=music_path,
         )
-        # Recorded before the B2 upload, which deletes the local copy.
-        update_job(
-            job_id,
-            actual_duration_seconds=actual_duration_seconds,
-            video_size_bytes=os.path.getsize(video_path),
-        )
-
-        video_key = None
-        if storage_configured():
-            _set_step(job_id, "uploading")
-            video_key = f"{job_id}.mp4"
-            upload_video(video_path, video_key)
-            try:
-                os.remove(video_path)
-            except OSError:
-                logger.warning("Could not remove local copy after upload: %s", video_path)
-
-        update_job(
-            job_id,
-            status="done",
-            video_path=video_path,
-            video_key=video_key,
-            finished_at=datetime.now(timezone.utc).isoformat(),
-        )
-        logger.info("Job %s finished (video_key=%s)", job_id, video_key)
+        _publish_video(job_id, video_path, actual_duration_seconds)
     except Exception as exc:
         logger.exception("Job %s failed", job_id)
         current_job = get_job(job_id)
@@ -311,8 +354,14 @@ def run_video_pipeline(job_id: str, topic: str, length_minutes: int, template: s
         # Also on failure: a job that died mid-render has no more use for its
         # downloads either, and those were the ones piling up unnoticed.
         _discard_source_media(beats)
-        if music_path and os.path.exists(music_path):
-            os.remove(music_path)
+        # The narration .wav and music file are inputs only. The wav was never
+        # cleaned up and accumulated alongside the footage that used to.
+        for leftover in (music_path, audio_path):
+            if leftover and os.path.exists(leftover):
+                try:
+                    os.remove(leftover)
+                except OSError:
+                    pass
 
 
 @app.get("/health")
@@ -406,6 +455,174 @@ def get_job_link(job_id: str, current_user: dict = Depends(get_current_user)):
     return {"url": get_download_url(job["video_key"])}
 
 
+# ---------------------------------------------------------------------------
+# browser-rendered styles
+#
+# These jobs stop at "ready_to_render". The visitor's tab then fetches the
+# package and audio, draws the video, and uploads the MP4 back. Only the job's
+# owner may do any of it - an admin can watch a finished video, but rendering
+# someone else's job is not something to allow.
+# ---------------------------------------------------------------------------
+
+def _owned_render_job(job_id: str, current_user: dict) -> dict:
+    job = get_job(job_id)
+    if job is None or job.get("user_id") != current_user["id"]:
+        raise HTTPException(status_code=404, detail="job not found")
+    if job["status"] not in BROWSER_RENDER_STATES:
+        raise HTTPException(status_code=409, detail=f"job is {job['status']}, not waiting for a render")
+    return job
+
+
+@app.get("/jobs/{job_id}/package")
+def get_render_package(job_id: str, current_user: dict = Depends(get_current_user)):
+    _owned_render_job(job_id, current_user)
+    stored = browser_render.load_stored(job_id)
+    if not stored:
+        raise HTTPException(status_code=410, detail="the render package is no longer available")
+    # Never cached: the audio it points at is deleted once the job is done.
+    return JSONResponse(stored["package"], headers={"Cache-Control": "no-store"})
+
+
+@app.get("/jobs/{job_id}/audio")
+def get_render_audio(job_id: str, current_user: dict = Depends(get_current_user)):
+    _owned_render_job(job_id, current_user)
+    path = browser_render.audio_path(job_id)
+    if not os.path.exists(path):
+        raise HTTPException(status_code=410, detail="the audio is no longer available")
+    return FileResponse(path, media_type="audio/mp4", headers={"Cache-Control": "no-store"})
+
+
+class RenderProgress(BaseModel):
+    pct: int
+
+
+@app.post("/jobs/{job_id}/render-progress")
+def report_render_progress(job_id: str, payload: RenderProgress,
+                           current_user: dict = Depends(get_current_user)):
+    job = _owned_render_job(job_id, current_user)
+    if job.get("last_step") == "server_render":
+        raise HTTPException(status_code=409, detail="the server is rendering this video")
+    pct = max(0, min(100, payload.pct))
+    update_job(job_id, status="rendering_video", last_step="rendering_video", render_progress=pct)
+    return {"status": "rendering_video", "render_progress": pct}
+
+
+@app.post("/jobs/{job_id}/video")
+async def upload_rendered_video(job_id: str, request: Request,
+                                current_user: dict = Depends(get_current_user)):
+    job = _owned_render_job(job_id, current_user)
+    if job.get("last_step") == "server_render":
+        # Two finished videos for one job would race to publish.
+        raise HTTPException(status_code=409, detail="the server is rendering this video")
+
+    limit = browser_render.MAX_UPLOAD_BYTES
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="video is too large")
+
+    # Written beside the final location so the move into place is atomic, and
+    # under a name the video routes can never serve until it has been checked.
+    upload_path = os.path.join(VIDEO_DIR, f"{job_id}.upload")
+    size = 0
+    try:
+        with open(upload_path, "wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > limit:
+                    raise HTTPException(status_code=413, detail="video is too large")
+                f.write(chunk)
+
+        stored = browser_render.load_stored(job_id) or {}
+        expected = (stored.get("package") or {}).get("duration")
+        try:
+            info = await run_in_threadpool(browser_render.validate_upload, upload_path, expected)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+        video_path = os.path.join(VIDEO_DIR, f"{job_id}.mp4")
+        os.replace(upload_path, video_path)
+        try:
+            await run_in_threadpool(_publish_video, job_id, video_path, info["duration"])
+        except Exception as exc:
+            logger.exception("Job %s: could not store the uploaded video", job_id)
+            # Put the job back where it was so the browser can simply retry:
+            # _publish_video moves it to "uploading" first, which is not a
+            # state the upload route accepts, and the half-placed file would
+            # otherwise sit on disk with nothing pointing at it.
+            update_job(job_id, status=job["status"], last_step=job["status"])
+            try:
+                os.remove(video_path)
+            except OSError:
+                pass
+            raise HTTPException(status_code=502, detail=f"could not store the video: {exc}")
+    finally:
+        if os.path.exists(upload_path):
+            try:
+                os.remove(upload_path)
+            except OSError:
+                pass
+
+    browser_render.discard(job_id)
+    logger.info("Job %s: browser-rendered video accepted (%s, %.1fs, %d bytes)",
+                job_id, info["video_codec"], info["duration"], size)
+    return get_job(job_id)
+
+
+def run_server_render(job_id: str):
+    """The fallback for a browser that can't render the 3D video, or a tab
+    that was closed partway: draw the same scenes on the server with the 2D
+    renderer, from the stored package. Slower to look at but needs nothing
+    from the visitor."""
+    stored = browser_render.load_stored(job_id)
+    job = get_job(job_id)
+    try:
+        if not stored or not job:
+            raise RuntimeError("the render package is no longer available")
+        package = stored["package"]
+        beats = [{"text": b["text"], "scene": b["scene"]} for b in package["beats"]]
+
+        # Imported here for the same reason as in the main pipeline.
+        from app.services.coded.video import render_coded_video
+
+        video_path = os.path.join(VIDEO_DIR, f"{job_id}.mp4")
+        # The stored audio already carries the music bed and has been
+        # loudness-normalized, so no music is passed in again.
+        _, duration = render_coded_video(
+            beats,
+            browser_render.audio_path(job_id),
+            job.get("script") or " ".join(b["text"] for b in beats),
+            output_path=video_path,
+            progress_callback=lambda pct: update_job(job_id, render_progress=pct),
+            word_timings=stored.get("word_timings") or None,
+            music_path=None,
+        )
+        _publish_video(job_id, video_path, duration)
+        browser_render.discard(job_id)
+    except Exception as exc:
+        logger.exception("Job %s: server-side render failed", job_id)
+        update_job(
+            job_id,
+            status="failed",
+            error=f"Failed during video rendering: {exc}",
+            finished_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+
+@app.post("/jobs/{job_id}/render-on-server")
+def render_on_server(job_id: str, background_tasks: BackgroundTasks,
+                     current_user: dict = Depends(get_current_user)):
+    job = _owned_render_job(job_id, current_user)
+    if job.get("last_step") == "server_render":
+        raise HTTPException(status_code=409, detail="this video is already rendering on the server")
+    if not browser_render.load_stored(job_id):
+        raise HTTPException(status_code=410, detail="the render package is no longer available")
+    # last_step tells the UI this is the server rendering, not a browser render
+    # that was interrupted - both are "rendering_video" otherwise.
+    update_job(job_id, status="rendering_video", last_step="server_render", render_progress=0)
+    background_tasks.add_task(run_server_render, job_id)
+    return {"status": "rendering_video"}
+
+
 def _is_stuck(job: dict) -> bool:
     if job["status"] in ("done", "failed"):
         return False
@@ -432,6 +649,7 @@ def delete_job_route(job_id: str, current_user: dict = Depends(get_current_user)
         except OSError:
             logger.warning("Could not remove local video file: %s", video_path)
 
+    browser_render.discard(job_id)
     delete_job(job_id)
     return {"status": "deleted"}
 

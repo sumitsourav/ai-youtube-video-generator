@@ -166,31 +166,30 @@ def _chunk_word_timings(word_timings, max_chars=MAX_CAPTION_CHARS):
     return chunks
 
 
-def _build_srt_from_word_timings(word_timings: list, duration: float) -> str:
+def _cues_from_word_timings(word_timings: list, duration: float, max_chars=MAX_CAPTION_CHARS) -> list:
     """Captions timed to the millisecond, from the same word marks Polly used
     to speak them - not an estimate corrected after the fact. A caption
     changes at the instant its first word is actually spoken, which is what
     makes word-by-word captions read as "popping" rather than drifting."""
-    chunks = _chunk_word_timings(word_timings)
-    lines = []
+    chunks = _chunk_word_timings(word_timings, max_chars)
+    cues = []
     for i, chunk in enumerate(chunks):
-        text = " ".join(timing["word"] for timing in chunk)
         start = chunk[0]["start"]
         end = chunks[i + 1][0]["start"] if i + 1 < len(chunks) else duration
-        end = max(end, start + 0.1)
-        lines.append(f"{i + 1}\n{_format_srt_time(start)} --> {_format_srt_time(end)}\n{text}\n")
-    return "\n".join(lines)
+        cues.append({
+            "start": start,
+            "end": max(end, start + 0.1),
+            "text": " ".join(timing["word"] for timing in chunk),
+        })
+    return cues
 
 
-def _build_srt(script_text: str, duration: float, pause_points=None, word_timings=None) -> str:
-    if word_timings:
-        return _build_srt_from_word_timings(word_timings, duration)
-
-    # Fallback for engines that don't report word timing (gtts, pyttsx3,
-    # elevenlabs): estimate each caption's share of the audio from its share
-    # of the script's characters, then correct the estimate against real
-    # acoustic pauses detected in the audio.
-    chunks = _chunk_script(script_text)
+def _cues_from_estimate(script_text: str, duration: float, pause_points=None, max_chars=MAX_CAPTION_CHARS) -> list:
+    """For engines that don't report word timing (gtts, pyttsx3, elevenlabs):
+    estimate each caption's share of the audio from its share of the script's
+    characters, then correct the estimate against real acoustic pauses
+    detected in the audio."""
+    chunks = _chunk_script(script_text, max_chars)
     total_chars = sum(len(c) for c in chunks) or 1
 
     ends = []
@@ -202,13 +201,38 @@ def _build_srt(script_text: str, duration: float, pause_points=None, word_timing
     if pause_points:
         ends = _snap_to_pauses(ends[:-1], pause_points) + ends[-1:]
 
-    lines = []
+    cues = []
     start = 0.0
-    for i, (chunk, end) in enumerate(zip(chunks, ends), start=1):
+    for chunk, end in zip(chunks, ends):
         end = max(end, start + 0.1)
-        lines.append(f"{i}\n{_format_srt_time(start)} --> {_format_srt_time(end)}\n{chunk}\n")
+        cues.append({"start": start, "end": end, "text": chunk})
         start = end
-    return "\n".join(lines)
+    return cues
+
+
+def caption_cues(script_text: str, duration: float, pause_points=None, word_timings=None,
+                 max_chars=MAX_CAPTION_CHARS) -> list:
+    """[{start, end, text}] - the one place caption chunking and timing is
+    decided, shared by the ffmpeg renderers (which format it as SRT) and the
+    browser renderer (which draws it itself)."""
+    if word_timings:
+        return _cues_from_word_timings(word_timings, duration, max_chars)
+    return _cues_from_estimate(script_text, duration, pause_points, max_chars)
+
+
+def _cues_to_srt(cues: list) -> str:
+    return "\n".join(
+        f"{i}\n{_format_srt_time(c['start'])} --> {_format_srt_time(c['end'])}\n{c['text']}\n"
+        for i, c in enumerate(cues, start=1)
+    )
+
+
+def _build_srt_from_word_timings(word_timings: list, duration: float) -> str:
+    return _cues_to_srt(_cues_from_word_timings(word_timings, duration))
+
+
+def _build_srt(script_text: str, duration: float, pause_points=None, word_timings=None) -> str:
+    return _cues_to_srt(caption_cues(script_text, duration, pause_points, word_timings))
 
 
 def _escape_filter_path(path: str) -> str:

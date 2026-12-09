@@ -448,7 +448,31 @@
     gap: 12px;
   }
   .topbar-user { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted); }
+
+  .browser-render {
+    margin: 4px 0 16px;
+    padding: 14px;
+    border-radius: 12px;
+    background: rgba(124,92,255,0.08);
+    border: 1px solid rgba(124,92,255,0.32);
+  }
+  .br-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+  .br-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+  .browser-render.active .br-dot { animation: pulse 1.2s ease-in-out infinite; }
+  .browser-render.problem { background: rgba(255,92,122,0.07); border-color: rgba(255,92,122,0.35); }
+  .browser-render.problem .br-dot { background: var(--error); }
+  .br-body { display: flex; gap: 14px; align-items: flex-start; margin-top: 10px; }
+  .br-preview canvas { width: 118px; height: auto; display: block; border-radius: 10px; border: 1px solid var(--border); background: #000; }
+  .br-detail { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .br-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 </style>
+<script type="importmap">
+{"imports": {
+  "three": "/static/render3d/vendor/three.module.js",
+  "three/addons/": "/static/render3d/vendor/addons/",
+  "mediabunny": "/static/render3d/vendor/mediabunny.min.mjs"
+}}
+</script>
 </head>
 <body>
 <div id="auth-view" hidden>
@@ -520,6 +544,19 @@
               <div class="render-progress-fill" id="render-progress-fill"></div>
             </div>
             <div class="render-progress-label" id="render-progress-label"></div>
+          </div>
+          <div id="browser-render" class="browser-render" hidden>
+            <div class="br-head"><span class="br-dot"></span><span id="br-status"></span></div>
+            <div class="br-body">
+              <div id="br-preview" class="br-preview" hidden></div>
+              <div>
+                <p id="br-detail" class="br-detail"></p>
+                <div class="br-actions">
+                  <button type="button" id="br-start" class="btn-ghost" hidden>Render in my browser</button>
+                  <button type="button" id="br-server" class="btn-secondary" hidden>Render on the server instead (2D)</button>
+                </div>
+              </div>
+            </div>
           </div>
           <details class="script-box" id="script-box" hidden>
             <summary>Script</summary>
@@ -699,7 +736,7 @@
     { keys: ["generating_script"], label: "Script" },
     { keys: ["generating_audio"], label: "Voiceover" },
     { keys: ["fetching_videos"], label: "Footage" },
-    { keys: ["rendering_video", "uploading"], label: "Render" },
+    { keys: ["rendering_video", "uploading", "ready_to_render", "server_render"], label: "Render" },
   ];
 
   let activeJobId = null;
@@ -774,7 +811,10 @@
     const t = templateCatalog.find((x) => x.id === templateSelect.value);
     const own = t && t.suggestions && t.suggestions.length ? t.suggestions : null;
 
-    if (t && t.group && t.group.toLowerCase().startsWith("animated")) {
+    if (t && t.render === "browser") {
+      styleNoteEl.textContent = "Cinematic 3D explainer, drawn in your browser: keep this tab open while it renders (usually under a minute). The script is written by AI: check commands and details before relying on them.";
+      styleNoteEl.hidden = false;
+    } else if (t && t.group && t.group.toLowerCase().startsWith("animated")) {
       styleNoteEl.textContent = "Animated explainer, drawn by code. The script is written by AI: check commands and details before relying on them.";
       styleNoteEl.hidden = false;
     } else {
@@ -868,10 +908,13 @@
     }
     renderSteps(job);
 
-    if (job.status === "rendering_video" && job.render_progress !== null && job.render_progress !== undefined) {
+    const renderingHere = browserRender && browserRender.jobId === job.job_id;
+    if (renderingHere) {
+      // this tab is drawing the video: its own progress is more current than the server's
+    } else if (job.status === "rendering_video" && job.render_progress !== null && job.render_progress !== undefined) {
       renderProgressEl.hidden = false;
       renderProgressFill.style.width = `${job.render_progress}%`;
-      renderProgressLabel.textContent = `Rendering: ${job.render_progress}%`;
+      renderProgressLabel.textContent = job.last_step === "server_render" ? `Rendering on the server: ${job.render_progress}%` : `Rendering: ${job.render_progress}%`;
     } else {
       renderProgressEl.hidden = true;
     }
@@ -901,6 +944,7 @@
     }
 
     stuckBox.hidden = !isStuck(job);
+    renderBrowserPanel(job);
   }
 
   function markHistoryActive() {
@@ -1089,6 +1133,124 @@
     }
   }
 
+
+  // ---- styles rendered in this browser -------------------------------------------------------
+  // The server prepares the script, voiceover and timing, then waits. This tab
+  // draws the 3D video on the user's GPU and uploads the MP4 back.
+  let browserRender = null;               // { jobId, controller } while this tab is drawing a video
+  const failedRenders = new Map();        // jobId -> why: never auto-restarted, or a failure would loop
+  const brPanel = document.getElementById("browser-render");
+  const brStatus = document.getElementById("br-status");
+  const brDetail = document.getElementById("br-detail");
+  const brPreview = document.getElementById("br-preview");
+  const brStartBtn = document.getElementById("br-start");
+  const brServerBtn = document.getElementById("br-server");
+
+  function isBrowserJob(job) {
+    const t = templateCatalog.find((x) => x.id === job.template);
+    return Boolean(t && t.render === "browser");
+  }
+
+  function renderBrowserPanel(job) {
+    const waiting = isBrowserJob(job) && (job.status === "ready_to_render" || job.status === "rendering_video");
+    if (!waiting) { brPanel.hidden = true; return; }
+
+    const here = browserRender && browserRender.jobId === job.job_id;
+    const onServer = job.last_step === "server_render";
+    const why = failedRenders.get(job.job_id);
+    brPanel.hidden = false;
+    brPanel.classList.toggle("active", Boolean(here || onServer));
+    brPanel.classList.toggle("problem", Boolean(why) && !here);
+    brPreview.hidden = !here;
+    brStartBtn.hidden = brServerBtn.hidden = true;
+
+    if (here) {
+      brStatus.textContent = "Drawing your video in this browser";
+      brDetail.textContent = "Keep this tab open. The 3D scenes are drawn on your graphics card and encoded to MP4 as you watch.";
+    } else if (onServer) {
+      brStatus.textContent = "Rendering on the server (2D)";
+      brDetail.textContent = "This runs on the server and takes a little longer. You can leave this page.";
+    } else if (why) {
+      brStatus.textContent = "The browser render could not finish";
+      brDetail.textContent = why;
+      brStartBtn.hidden = brServerBtn.hidden = false;
+    } else if (job.status === "ready_to_render") {
+      brStatus.textContent = "Ready to render";
+      brDetail.textContent = "Your script and voiceover are done. This browser draws the video next.";
+      brStartBtn.hidden = brServerBtn.hidden = false;
+    } else {
+      brStatus.textContent = "Render interrupted";
+      brDetail.textContent = "A render of this video was started but is not running in this tab (it may have been closed). Render it again here, or on the server.";
+      brStartBtn.hidden = brServerBtn.hidden = false;
+    }
+  }
+
+  function warnOnLeave(e) { e.preventDefault(); e.returnValue = ""; }
+
+  async function startBrowserRender(jobId) {
+    if (browserRender) return;
+    failedRenders.delete(jobId);
+    const controller = new AbortController();
+    browserRender = { jobId, controller };
+    window.addEventListener("beforeunload", warnOnLeave);
+
+    const canvas = document.createElement("canvas");
+    brPreview.replaceChildren(canvas);
+    renderProgressEl.hidden = false;
+    renderProgressFill.style.width = "0%";
+    renderProgressLabel.textContent = "Preparing…";
+    if (currentJobData) renderBrowserPanel(currentJobData);
+
+    try {
+      const mod = await import("/static/render3d/index.js");
+      const support = await mod.supportReport();
+      if (!support.ok) throw new Error(support.reason);
+      await mod.renderJob(jobId, {
+        canvas,
+        signal: controller.signal,
+        onProgress: (pct) => {
+          if (activeJobId !== jobId) return;
+          renderProgressEl.hidden = false;
+          renderProgressFill.style.width = `${pct}%`;
+          renderProgressLabel.textContent = pct >= 99 ? "Finishing and uploading…" : `Drawing frames: ${pct}%`;
+        },
+      });
+    } catch (err) {
+      if (err && err.name !== "AbortError") {
+        console.error("browser render failed", err);
+        failedRenders.set(jobId, err.message || String(err));
+      }
+    } finally {
+      browserRender = null;
+      window.removeEventListener("beforeunload", warnOnLeave);
+      brPreview.replaceChildren();
+    }
+
+    await loadHistory();
+    if (activeJobId === jobId) { stopPolling(); poll(jobId); }
+  }
+
+  function maybeStartBrowserRender(job) {
+    if (browserRender || job.status !== "ready_to_render" || !isBrowserJob(job) || failedRenders.has(job.job_id)) return;
+    startBrowserRender(job.job_id);
+  }
+
+  async function renderOnServer(jobId) {
+    const res = await fetch(`/jobs/${jobId}/render-on-server`, { method: "POST" });
+    if (res.status === 401) { showAuth(); return; }
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      alert(body.detail || `Could not start the server render (${res.status})`);
+      return;
+    }
+    failedRenders.delete(jobId);
+    stopPolling();
+    poll(jobId);
+  }
+
+  brStartBtn.addEventListener("click", () => { if (activeJobId) startBrowserRender(activeJobId); });
+  brServerBtn.addEventListener("click", () => { if (activeJobId) renderOnServer(activeJobId); });
+
   async function poll(jobId) {
     try {
       const res = await fetch(`/status/${jobId}`);
@@ -1100,6 +1262,7 @@
 
       renderCurrentJob(job);
       loadHistory();
+      maybeStartBrowserRender(job);
 
       if (job.status === "done" || job.status === "failed") {
         stopPolling();
@@ -1126,6 +1289,7 @@
     if (!res.ok) return;
     const job = await res.json();
     renderCurrentJob(job);
+    maybeStartBrowserRender(job);
 
     if (job.status !== "done" && job.status !== "failed") {
       submitBtn.disabled = true;

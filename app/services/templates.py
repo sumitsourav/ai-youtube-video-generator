@@ -105,6 +105,33 @@ Write it as a narrated short story with a beginning, a turn and an ending.
         "visuals": "",
     },
 
+    # The same tutorials as "Tech tutorial", drawn in 3D by three.js - but in the
+    # visitor's own browser rather than on the server. The server writes the
+    # script and the audio; the tab renders the frames and encodes the MP4 on the
+    # user's GPU (seconds), where software WebGL on this box would take minutes.
+    "explainer_3d": {
+        "label": "3D explainer",
+        "description": "Cinematic 3D engineering explainer, rendered in your browser",
+        "group": "Animated (drawn by code)",
+        "voice": "Gregory",
+        "music_mood": "electronic",
+        "use_archival": False,
+        "render": "browser",
+        "suggestions": [
+            "How caching works",
+            "How Docker works under the hood",
+            "Fix: Docker port is already allocated",
+            "How a load balancer works",
+            "Why Docker builds are slow, and how layers fix it",
+            "How DNS finds a website",
+            "How HTTPS keeps data private",
+            "How a message queue works",
+            "Docker volumes vs bind mounts",
+            "How Git branches work",
+        ],
+        "narration": "",
+        "visuals": "",
+    },
     "kids": {
         "label": "Kids' story",
         "description": "Playful, wide-eyed narration over bright, simple visuals",
@@ -137,6 +164,8 @@ def template_choices():
             "description": value["description"],
             "group": value.get("group", "Footage-based"),
             "suggestions": value.get("suggestions", []),
+            # footage | coded (server draws, ffmpeg) | browser (visitor's tab draws)
+            "render": value.get("render", "footage"),
         }
         for key, value in TEMPLATES.items()
     ]
