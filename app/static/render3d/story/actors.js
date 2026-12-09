@@ -13,7 +13,12 @@ export const EXPRESSIONS = [
 export const ARMS = ['point', 'up', 'hips', 'fold', 'shrug', 'fist', 'hug'];
 export const MODES = ['stand', 'stroll', 'sit', 'fall'];
 
+const PERSON_COATS = ['#5a8fc2', '#c25a7a', '#5aa07a', '#d9a441', '#8a6ac2', '#c0624a'];
+const PERSON_SKINS = ['#fbeadf', '#ffe2c2', '#f5c9a0', '#ecd0b6', '#c99067'];
+
 const ROLES = {
+  // a blank adult: the story sets the whole look (jacket, pants, skin, hat, hair...)
+  person: (v) => ({ jacket: PERSON_COATS[v % 6], pants: '#3b3f52', boots: '#4a3426', skin: PERSON_SKINS[v % 5] }),
   townsfolk: (v) => townsfolk(v),
   kid: () => ({ ...KID }),
   parent: () => ({ ...PARENT, hat: 'hair', hair: '#4a2c1a' }),
@@ -33,6 +38,14 @@ export function outfitFor(def) {
   if (def.glasses) o.glasses = true;
   if (def.hair) o.hair = def.hair;
   if (def.color) o.jacket = def.color;
+  if (def.skin) o.skin = def.skin;
+  if (def.pants) o.pants = def.pants;
+  if (def.boots) o.boots = def.boots;
+  if (def.hatColor) { o.cap = def.hatColor; if (o.hat === 'bonnet') o.dress = def.hatColor; }
+  if (def.hairdo) o.hairdo = def.hairdo;
+  if (def.beard) o.beard = def.beard;
+  if (def.moustache) o.moustache = def.moustache;
+  if (def.build) o.build = def.build;
   return o;
 }
 

@@ -281,7 +281,11 @@
         const role = L.roles.indexOf(def.role) === -1 ? 'townsfolk' : def.role;
         const hat = L.hats.indexOf(def.hat) === -1 ? '' : def.hat;
         const color = norm(def.color) || '';
-        return make('actor', role, [Math.max(0, Math.min(5, def.variant | 0)), hat, !!def.glasses, color]);
+        const look = {};
+        ['skin', 'pants', 'boots', 'hatColor', 'hair', 'beard', 'moustache'].forEach((k) => { const c = norm(def[k]); if (c) look[k] = c; });
+        if (def.hairdo === 'bun' || def.hairdo === 'braid') look.hairdo = def.hairdo;
+        if (['kid', 'adult', 'stout', 'tall'].indexOf(def.build) !== -1) look.build = def.build;
+        return make('actor', role, [Math.max(0, Math.min(5, def.variant | 0)), hat, !!def.glasses, color, look]);
       },
       label: function (text, opts) {
         opts = opts || {};

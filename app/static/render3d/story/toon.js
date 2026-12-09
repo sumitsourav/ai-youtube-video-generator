@@ -1020,7 +1020,7 @@ const faceSide = (p, hx, hy, W, exprIn, lid, brim, skin, moustache, stout = fals
   if (beard) p.poly([[mx - 11 * u, ey + 29 * u], [mx + 11 * u, ey + 29 * u], [mx + 5 * u, ey + 45 * u], [mx, ey + 50 * u], [mx - 5 * u, ey + 45 * u]], beard, 2.4 * u);
   if (expr === "nervous") p.ell(hx - 30 * u, hy - 24 * u, 3 * u, 5 * u, "#9fd4ff", 2 * u);
 };
-const BRIM = /* @__PURE__ */ new Set(["shako", "shako_tall", "tophat", "helm", "caping", "police", "bowler", "straw", "rail"]);
+const BRIM = /* @__PURE__ */ new Set(["shako", "shako_tall", "tophat", "helm", "caping", "police", "bowler", "straw", "rail", "hardhat"]);
 const GOLD = "#e3b23c", GOLD_D = "#a8781e";
 const BONNET = "#e9cf8f", BONNET_BRIM = "#d6b46a";
 const hatBehind = (p, o, H, cx, hc, light, thick, ow, side) => {
@@ -1277,9 +1277,9 @@ const hatOn = (p, o, hp, H, cx, hc, light, seed, facing, side) => {
     p.poly(cone, null, ow);
     const [bx, by] = R([[cx, yb]])[0];
     p.ell(bx, by, wb + 2 * u, 0.03 * HH, "#c9a25e", ow * 0.6, 0, 360, deg);
-  } else if (o.hat === "bowler" || o.hat === "straw" || o.hat === "rail") {
+  } else if (o.hat === "bowler" || o.hat === "straw" || o.hat === "rail" || o.hat === "hardhat") {
     const deg = a * 180 / Math.PI, yb = edge - 6 * u;
-    const col = o.hat === "bowler" ? o.cap ?? "#2a2630" : o.hat === "straw" ? "#e2c27a" : "#3a5a9a";
+    const col = o.hat === "bowler" ? o.cap ?? "#2a2630" : o.hat === "straw" ? "#e2c27a" : o.hat === "hardhat" ? o.cap ?? "#f2c230" : "#3a5a9a";
     const wb = (o.hat === "straw" ? 0.4 : 0.44) * W, ht = (o.hat === "bowler" ? 0.42 : 0.3) * HH;
     const dome = [];
     for (let i = 0; i <= 16; i++) {
@@ -1292,6 +1292,7 @@ const hatOn = (p, o, hp, H, cx, hc, light, seed, facing, side) => {
     if (o.hat === "rail") p.clip(body, () => {
       for (let k = -6; k <= 6; k++) p.band(R([[cx + k * 8 * u, yb + 2 * u], [cx + k * 8 * u, yb - ht - 4 * u]]), "#f2efe6", 3 * u, 0);
     });
+    if (o.hat === "hardhat") p.clip(body, () => p.band(R([[cx, yb + 2 * u], [cx, yb - ht - 4 * u]]), shade(col, 0.8), 6 * u, 0));
     if (o.hat === "straw") p.clip(body, () => p.band(R([[cx - wb - 4 * u, yb - 0.08 * HH], [cx + wb + 4 * u, yb - 0.08 * HH]]), "#8a2a2a", 0.07 * HH, 0));
     if (o.hat === "bowler") p.clip(body, () => p.band(R([[cx - wb - 4 * u, yb - 0.06 * HH], [cx + wb + 4 * u, yb - 0.06 * HH]]), "#141218", 0.07 * HH, 0));
     p.poly(body, null, ow);
@@ -1299,7 +1300,7 @@ const hatOn = (p, o, hp, H, cx, hc, light, seed, facing, side) => {
     if (o.hat === "rail") {
       if (side) p.poly(R([[cx + 0.3 * W, yb], [cx + 0.5 * W, yb - 0.06 * HH], [cx + 0.32 * W, yb + 0.03 * HH]]), "#1c2a4a", 2.5 * u);
       else p.ell(bx, by, 0.34 * W, 0.04 * HH, "#1c2a4a", 2.5 * u, 180, 360, deg);
-    } else p.ell(bx, by, (o.hat === "straw" ? 0.72 : 0.5) * W, 0.05 * HH, o.hat === "straw" ? "#d6b064" : shade(col, 0.8), ow * 0.8, 0, 360, deg);
+    } else p.ell(bx, by, (o.hat === "straw" ? 0.72 : o.hat === "hardhat" ? 0.58 : 0.5) * W, 0.05 * HH, o.hat === "straw" ? "#d6b064" : shade(col, 0.8), ow * 0.8, 0, 360, deg);
   } else if (o.hat === "bonnet") {
     const [bx, by] = R([[cx + (side ? 6 * u : 0), crown + 0.16 * HH]])[0];
     p.arc(bx, by, 0.5 * W, 0.2 * HH, 200, 340, 7 * u, BONNET_BRIM);

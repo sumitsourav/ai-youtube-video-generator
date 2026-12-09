@@ -112,8 +112,8 @@ export class ProgramScene {
       else if (n.kind === 'prop') inner = PROPS[n.sub](n.args);
       else if (n.kind === 'label') { inner = labelObject(n.args[0], n.args[1], n.args[2], n.args[3], n.args[4]); this.labels.push(holder); }
       else if (n.kind === 'actor') {
-        const [variant, hat, glasses, color] = n.args;
-        const a = new Actor({ id: n.id, role: n.sub, variant, hat: hat || undefined, glasses, color: color || undefined }, i + 3);
+        const [variant, hat, glasses, color, look] = n.args;
+        const a = new Actor({ ...(look || {}), id: n.id, role: n.sub, variant, hat: hat || undefined, glasses, color: color || undefined }, i + 3);
         this.actors.set(n.id, a);
         inner = a.group;
       }

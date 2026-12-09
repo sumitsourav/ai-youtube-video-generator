@@ -32,6 +32,7 @@ _PLACES = set(guide.PLACES)
 _TIMES = set(guide.TIMES)
 _ROLES = set(guide.ROLES)
 _HATS = set(guide.HATS)
+_LOOK_COLOURS = ("color", "skin", "pants", "boots", "hatColor", "hair", "beard", "moustache")
 _EXPR = set(guide.EXPRESSIONS)
 _ARMS = set(guide.ARMS)
 _SIZES = set(guide.SIZES)
@@ -87,8 +88,14 @@ def parse_cast(text):
             entry["hat"] = hat
         if c.get("glasses") is True:
             entry["glasses"] = True
-        if re.fullmatch(r"#[0-9a-fA-F]{6}", str(c.get("color") or "")):
-            entry["color"] = c["color"]
+        for key in _LOOK_COLOURS:
+            value = str(c.get(key) or "").strip()
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                entry[key] = value
+        if c.get("hairdo") in ("bun", "braid"):
+            entry["hairdo"] = c["hairdo"]
+        if c.get("build") in ("kid", "adult", "stout", "tall"):
+            entry["build"] = c["build"]
         cast.append(entry)
         if len(cast) == _MAX_CAST:
             break

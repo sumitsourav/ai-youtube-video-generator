@@ -35,7 +35,7 @@ THE KIT (everything available on s):
 - s.duration: the beat's length in seconds.
 - s.shape(kind, dims, "#hex"): box {w,h,d}, ball {r}, cyl {rt,rb,h}, cone {r,h}, prism {w,h,d}. Shapes are centred on their middle: to stand one on the ground, set y to half its height.
 - s.prop(kind, opts): small things: house {w,h,d,wall,roof}, tree {h,leaf,trunk}, pine {h,leaf}, fence {len,color}, lamp {color}, rock {r,color}, crate {s,color}, barrel {color}, table {w,color}, banner {color,w,h}, bush {r,color}, hay {}, signpost {}, cloud {s}. Ready-made detailed set pieces (PREFER THESE to building the same thing from boxes): dam {w,h,d,color} (a wall with gates, ribs, railing and the reservoir behind it; try w 16, h 6), bridge {len,h,color}, tower {h,color}, lighthouse {h,color}, rocket {h,color}, computer {s,color} (desk with a glowing screen), server {h,color} (rack with blinking lights), car {color}, boat {color}, windmill {h,color}, tent {color}, building {w,h,color} (lit windows), road {len,color}, water {w,d,color}, mountain {h,w,color}, flowers {n,color}, pipe {len,color}, fire {s}, chip {s,color}. They stand on the ground at their own origin; build with shapes only what no prop covers. All colours are "#rrggbb" hex strings.
-- s.actor({role, variant, hat, glasses, color}): a person, 2.3 units tall, standing at y=0. role: __ROLES__. variant 0-5, hat: __HATS__.
+- s.actor({role, variant, hat, glasses, color, skin, pants, boots, hatColor, hair, hairdo, beard, moustache, build}): a person, 2.3 units tall, standing at y=0. role: __ROLES__. hat: __HATS__. Colours are hex strings. Use EXACTLY the s.actor(...) call given for each character in the beat list: it already carries the look designed for the story.
 - s.label("text", {w, h, color, bg}): a flat sign that always faces the camera. Max 40 characters.
 - s.group(): an empty holder; group.add(child, ...) moves its children with it.
 - Every node has: x, y, z (position), rx, ry, rz (rotation in radians), sx, sy, sz (scale), visible (true/false), color (hex; recolours a shape), glow (0 off, 1-3 bright), opacity (0-1). Chain helpers: node.at(x,y,z), node.turn(ry), node.scale(sx[,sy,sz]).
@@ -111,7 +111,7 @@ def actor_call(c):
     import json
 
     look = {"role": c["role"], "variant": c.get("variant", 0)}
-    for k in ("hat", "glasses", "color"):
+    for k in ("hat", "glasses", "color", "skin", "pants", "boots", "hatColor", "hair", "hairdo", "beard", "moustache", "build"):
         if c.get(k):
             look[k] = c[k]
     return f"s.actor({json.dumps(look, separators=(',', ':'))})"

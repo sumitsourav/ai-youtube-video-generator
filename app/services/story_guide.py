@@ -12,8 +12,20 @@ what to cover; nothing is copied from it.
 
 PLACES = ["meadow", "village", "workshop", "riverside", "castle", "railway"]
 TIMES = ["day", "golden", "night", "amber", "heat"]
-ROLES = ["townsfolk", "kid", "parent", "officer", "soldier"]
-HATS = ["tophat", "bonnet", "cap", "hair", "shako", "none"]
+ROLES = ["person", "townsfolk", "kid", "parent", "officer", "soldier"]
+HATS = ["none", "hair", "cap", "tophat", "bonnet", "shako", "hardhat", "helm", "dome", "police", "caping", "crown", "diadem", "bowler", "straw", "rail", "mop", "hijab", "blangkon"]
+# What each hat looks like, for the writer: it picks one that fits the character's job and world.
+HAT_NOTES = (
+    "none (bare head), hair (shows hair: set \"hair\"), cap (a baseball-style cap), tophat (formal, old-fashioned), bonnet (an old-fashioned woman's bonnet), "
+    "shako (a military dress hat), hardhat (a construction hard hat: engineers, builders, miners; set \"hatColor\" yellow or orange), helm (an old metal helmet with a plume: knights, ancient guards), dome (a domed metal helmet with a spike: old-world soldiers), "
+    "police (a police or guard cap), caping (a conical straw field hat: farmers), crown, diadem (a small crown: royalty), bowler (a bowler hat: clerks, detectives), "
+    "straw (a straw sun hat), rail (a railway cap: conductors, drivers), mop (a big curly mop of hair), hijab (a headscarf), blangkon (a batik headcloth)"
+)
+# Per-character appearance the writer may set, beyond role and hat.
+LOOK_FIELDS = (
+    '"skin" (a hex colour, from pale #fbeadf to deep #8a5a3a), "color" (jacket or coat hex), "pants" (hex), "boots" (hex), "hatColor" (hex), '
+    '"hair" (hex), "hairdo" ("bun" or "braid"), "beard" (hex), "moustache" (hex), "glasses" (true), "build" ("kid", "adult", "stout" or "tall")'
+)
 EXPRESSIONS = [
     "neutral", "smile", "joy", "biggrin", "smug", "sly", "slygrin", "wink", "idea", "aha", "awe", "determined",
     "skeptic", "suspicious", "confused", "bored", "sheepish", "fake_smile", "worried", "sad", "cry", "shock",
@@ -90,7 +102,7 @@ Directing - each beat is a short scene with a place, a light, the characters pre
 _FORMAT = """\
 Reply in exactly this format and nothing else:
 ===CAST===
-{{"cast":[{{"id":"a","role":"townsfolk","variant":0}},{{"id":"b","role":"kid"}}]}}
+{{"cast":[{{"id":"a","role":"person","hat":"helm","color":"#f08a2c","pants":"#3b3f52","skin":"#c99067","beard":"#3a2a1a","build":"stout"}},{{"id":"b","role":"kid","hat":"cap","hatColor":"#3b72d9"}}]}}
 ===BEAT===
 HOOK: <7 words or fewer: the on-screen text for the first two seconds>
 DELIVERY: excited
@@ -101,7 +113,7 @@ DELIVERY: <...>
 SCENE: <the next scene as one line of compact JSON>
 NARRATION: <...>
 
-Cast rules: 2 to 4 characters. "role" is one of {roles}. Optional per character: "variant" (0-5, changes outfit and skin), "hat" ({hats}), "glasses" (true), "color" (a hex jacket colour). Give them distinct looks so viewers can tell them apart. Characters are generic figures: a real person is represented by a role and a hat, never named on screen.
+Cast rules: 2 to 4 characters. DESIGN EACH ONE FOR THIS STORY: who would really be there, given its subject, setting, era and the kind of video asked for? Give them a job and a world (an engineer on a dam, an astronaut, a baker, a medieval guard, a lab scientist, a farmer, a detective) and dress them to show it. Use role "person" for adults (their whole look is yours to set), "kid" for a child, and the other roles only for what they literally are. Per character you may set: "variant" (0-5), "hat" (one of {hats}), and these looks: {looks}. Always set "hat", "color", "pants" and "skin" so each character looks like their job and the cast is easy to tell apart (different colours and different silhouettes: one stout, one tall, one with a beard...). Characters are generic figures: a real person is represented by their job and outfit, never named on screen.
 Places: {places}. Times: {times}. Expressions: {expressions}. Arms: {arms}. Sizes: {sizes}. Angles: {angles}. Moves: {moves}. Effects: {effects}.
 HOOK appears only in the first beat: a punchy line of seven words or fewer shown big on screen while the story opens (a bold claim or a question; never the whole first sentence). ASK appears only in the last beat, on its own line before NARRATION: one short question for viewers to answer in the comments ("ASK: Would you have spotted the crack?").
 DELIVERY is how the narrator should say this beat, one word: calm (steady, explaining), excited (the hook, a win, a surprise), tense (building danger or doubt), dramatic (the reveal, the cost, the turn), playful (light, funny). Vary it with the story; the first beat is usually excited.
@@ -111,7 +123,7 @@ Every SCENE is one line of compact valid JSON. Use only the words listed above. 
 def prompt(topic, shape, beats, per_beat_words, target_words, per_beat_seconds, notes=None):
     story_shape = SHAPES.get(shape) or SHAPES["chain"]
     fmt = _FORMAT.format(
-        roles=", ".join(ROLES), hats=", ".join(HATS), places=", ".join(PLACES), times=", ".join(TIMES),
+        roles=", ".join(ROLES), hats=HAT_NOTES, looks=LOOK_FIELDS, places=", ".join(PLACES), times=", ".join(TIMES),
         expressions=", ".join(EXPRESSIONS), arms=", ".join(ARMS), sizes=", ".join(SIZES),
         angles=", ".join(ANGLES), moves=", ".join(MOVES), effects=", ".join(EFFECTS),
     )
