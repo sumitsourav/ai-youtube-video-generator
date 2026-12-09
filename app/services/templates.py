@@ -154,6 +154,29 @@ Write it as a narrated short story with a beginning, a turn and an ending.
         "narration": "",
         "visuals": "",
     },
+    # Experimental: the model also writes a small scene program per beat, run in
+    # an isolated engine and baked to data, so it can invent props and events the
+    # fixed kit doesn't have. A failed program falls back to the story scene.
+    "storyteller_3d_custom": {
+        "label": "3D storyteller (custom scenes)",
+        "description": "Experimental: the AI builds and animates its own 3D scenes for each beat",
+        "group": "Animated (drawn by code)",
+        "voice": "Gregory",
+        "music_mood": "cinematic",
+        "use_archival": False,
+        "render": "browser",
+        "script": "story",
+        "programs": True,
+        "suggestions": [
+            "How one missing semicolon crashed a rocket",
+            "How a dam holds back a river",
+            "What happens when a server gets too many requests",
+            "How a bridge collapses under resonance",
+            "The day a single wire stopped a city",
+        ],
+        "narration": "",
+        "visuals": "",
+    },
     "kids": {
         "label": "Kids' story",
         "description": "Playful, wide-eyed narration over bright, simple visuals",

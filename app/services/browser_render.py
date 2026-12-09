@@ -76,6 +76,20 @@ def build_mixed_audio(narration_path, music_path, out_path):
     return _probe_duration(out_path)
 
 
+def _bake_program_scene(scene, seconds):
+    """A model-written scene program, run now that the beat's real length is
+    known. If it no longer runs (it was checked against an estimate), the beat
+    keeps the directed story scene it was written alongside."""
+    from app.services.program.bake import ProgramError, bake_checked
+
+    try:
+        return {"type": "program", "baked": bake_checked(scene["code"], seconds), "fallback": scene.get("fallback"), "title": ""}
+    except ProgramError as err:
+        logger.warning("Scene program failed at its real length (%s); using its story scene", err)
+    fallback = scene.get("fallback")
+    return fallback if fallback else fallback_scene("", "")
+
+
 def build_package(job_id, beats, duration, word_timings=None):
     """Everything the browser needs to draw the video, as plain JSON.
 
@@ -88,6 +102,8 @@ def build_package(job_id, beats, duration, word_timings=None):
     out_beats = []
     for beat, (start, end) in zip(beats, windows):
         scene = beat.get("scene") or fallback_scene(beat["text"], beat.get("title", ""))
+        if scene.get("type") == "program":
+            scene = _bake_program_scene(scene, end - start)
         out_beats.append({"text": beat["text"], "scene": scene,
                           "start": round(start, 3), "end": round(end, 3)})
 

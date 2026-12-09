@@ -9,6 +9,7 @@ import { FlowScene } from './flow3d.js';
 import { StackScene } from './stack3d.js';
 import { CodeScene, TerminalScene } from './panels.js';
 import { StoryScene } from './story/story3d.js';
+import { ProgramScene } from './story/program3d.js';
 import { CompareScene, PointsScene, TitleScene } from './cards.js';
 
 const REGISTRY = {
@@ -23,6 +24,17 @@ const REGISTRY = {
 };
 
 export function buildScene(spec, duration) {
+  // A baked program that can't be built (or whose data is damaged) falls back to
+  // the directed story scene the same beat was written with.
+  if (spec.type === 'program') {
+    try {
+      return new ProgramScene(spec, duration);
+    } catch (err) {
+      console.warn('program scene failed, using its story scene', err);
+      if (spec.fallback) return buildScene(spec.fallback, duration);
+      throw err;
+    }
+  }
   const Scene = REGISTRY[spec.type];
   if (!Scene) throw new Error(`unknown scene type: ${spec.type}`);
   return new Scene(spec, duration);

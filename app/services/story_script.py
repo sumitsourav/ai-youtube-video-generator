@@ -227,5 +227,28 @@ def generate_story_beats(topic, length_minutes, style, complete, word_target, be
             # points card that would break the story's look
             spec = {"type": "story", "title": "", "place": "meadow", "time": "day", "cast": cast[:3], "shots": finish_shots([], cast[:3])}
         beats.append({"text": narration, "scene": spec or fallback_scene(narration), "title": ""})
+    if style.get("programs"):
+        _add_programs(beats, round(length_minutes * 60 / n), complete, headroom_tokens)
     script = "\n\n".join(b["text"] for b in beats)
     return script, beats
+
+
+def _add_programs(beats, seconds, complete, headroom_tokens):
+    """Upgrade each beat with a model-written scene program. The program is
+    checked at an estimated length now and baked at the real one when the
+    package is built; the directed story scene stays attached as its fallback,
+    so a beat whose program fails still renders as before."""
+    from app.services.program.script import generate_programs
+
+    infos = []
+    for b in beats:
+        scene = b["scene"] if b["scene"].get("type") == "story" else {}
+        infos.append({"text": b["text"], "seconds": seconds, "place": scene.get("place"), "time": scene.get("time"), "cast": scene.get("cast", [])})
+    try:
+        codes = generate_programs(infos, complete, headroom_tokens)
+    except Exception:
+        logger.exception("Scene programs failed; keeping the directed story scenes")
+        return
+    for b, code in zip(beats, codes):
+        if code:
+            b["scene"] = {"type": "program", "code": code, "fallback": b["scene"], "title": ""}
