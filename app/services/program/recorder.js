@@ -78,17 +78,25 @@
     return HEX.test(c) ? c : null;
   }
 
+  // Forgiving about sizes and colours: a model that writes {h: 0} or a
+  // misspelt colour still gets a scene (noted in warnings) instead of a failure.
+  let softWarnings = [];
+  function soft(msg) { if (softWarnings.length < 5) softWarnings.push(msg); }
+
   function canon(spec, opts, what) {
     opts = opts || {};
     if (typeof opts !== 'object') fail(what + ': options must be an object like {w: 2, h: 3}');
     return spec.map(([name, def]) => {
-      const v = opts[name] === undefined ? def : opts[name];
+      let v = opts[name] === undefined || opts[name] === null ? def : opts[name];
       if (typeof def === 'number') {
-        if (typeof v !== 'number' || !isFinite(v) || v <= 0 || v > 200) fail(what + ': "' + name + '" must be a number between 0 and 200');
+        if (typeof v === 'string' && v.trim() !== '' && isFinite(Number(v))) v = Number(v);
+        if (typeof v !== 'number' || !isFinite(v)) { soft(what + ': "' + name + '" was not a number, using ' + def); return def; }
+        if (v < 0.01) { soft(what + ': "' + name + '" raised to 0.01'); return 0.01; }
+        if (v > 200) { soft(what + ': "' + name + '" lowered to 200'); return 200; }
         return v;
       }
       const col = norm(v);
-      if (!col) fail(what + ': "' + name + '" must be a colour like "#aabbcc" or a name like "red" (got ' + JSON.stringify(v) + ')');
+      if (!col) { soft(what + ': "' + name + '" is not a colour (' + JSON.stringify(v) + '), using ' + def); return norm(def) || '#888888'; }
       return col;
     });
   }
@@ -103,7 +111,9 @@
     scale(sx, sy, sz) { this.sx = sx; this.sy = sy === undefined ? sx : sy; this.sz = sz === undefined ? sx : sz; return this; }
     tint(color) { this.color = color; return this; }
     add() {
-      for (const c of arguments) {
+      const list = [];
+      for (const a of arguments) { if (Array.isArray(a)) list.push(...a); else list.push(a); }
+      for (const c of list) {
         if (!(c instanceof Node)) fail('add(): expected a node made by s.shape, s.prop, s.actor, s.label or s.group');
         if (c === this) fail('add(): a node cannot contain itself');
         c.parent = this.id;
@@ -115,7 +125,7 @@
   g.__bake = function (duration, fps) {
     if (typeof g.scene !== 'function') fail('define a function named scene(s) that builds the scene and returns an update(t) function');
     const nodes = [];
-    const warnings = [];
+    const warnings = softWarnings = [];
     const cam = Object.assign({}, CAM_DEFAULT);
     cam.set = function (x, y, z, tx, ty, tz) { cam.x = x; cam.y = y; cam.z = z; cam.tx = tx; cam.ty = ty; cam.tz = tz; return cam; };
     let place = 'meadow';
@@ -140,7 +150,7 @@
         const n = make('shape', kind, canon(SHAPES[kind], opts, 's.shape("' + kind + '")'));
         const given = color === undefined ? (opts && opts.color !== undefined ? opts.color : '#cccccc') : color;
         n.color = norm(given);
-        if (!n.color) fail('s.shape: the colour must be like "#aabbcc" or a name like "red" (got ' + JSON.stringify(given) + ')');
+        if (!n.color) { soft('s.shape: colour ' + JSON.stringify(given) + ' unknown, using gray'); n.color = '#888888'; }
         return n;
       },
       prop: function (kind, opts) {

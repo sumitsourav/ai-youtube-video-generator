@@ -43,6 +43,18 @@ def _lists():
     }
 
 
+def _where(trace, code):
+    """' (line N: <that line of the program>)' for the first stack frame that is in the
+    model's code, so a repair can point at the exact statement."""
+    import re
+    names = set(re.findall(r"function\s+([A-Za-z_$][\w$]*)", code)) | {"update", "scene"}
+    lines = code.splitlines()
+    for name, n in re.findall(r"at ([\w$<>.]+) \(<input>:(\d+)\)", trace):
+        if name in names and 1 <= int(n) <= len(lines):
+            return f" (line {n}: {lines[int(n) - 1].strip()[:140]})"
+    return ""
+
+
 def bake(code, duration, fps=BAKE_FPS):
     """Baked scene dict for `code` played over `duration` seconds."""
     if not isinstance(code, str) or not code.strip():
@@ -63,7 +75,7 @@ def bake(code, duration, fps=BAKE_FPS):
         text = str(err).strip().splitlines()[0] if str(err).strip() else "the program raised an error"
         if "interrupted" in str(err).lower():
             text = f"the program ran for more than {TIME_LIMIT_SECONDS} seconds (an infinite or very heavy loop)"
-        raise ProgramError(text) from err
+        raise ProgramError(text + _where(str(err), code)) from err
     except Exception as err:  # engine-level failures, e.g. memory
         raise ProgramError(f"the program could not run: {err}") from err
     return json.loads(raw)
@@ -106,30 +118,47 @@ def _visible(baked, node_id, i, by_id):
     return True
 
 
-def _radius(n, baked, i):
-    """Rough bounding-sphere radius and centre lift for a shape or prop."""
+def _extent(n, baked, i):
+    """Half-sizes (x, y, z) of a shape or prop's box and how far its centre sits above
+    its origin, or None for things that aren't solid. A real box rather than a
+    bounding sphere, so a wide flat water or ground slab doesn't count as
+    something the camera is 'inside' just because its far corner is a long way off."""
     a = n["args"]
     merged = {**baked["init"].get(n["id"], {}), **{k: _series(v, i) for k, v in baked["tracks"].get(n["id"], {}).items()}}
-    scale = max(abs(merged.get("sx", 1)), abs(merged.get("sy", 1)), abs(merged.get("sz", 1)))
+    sx, sy, sz = (abs(merged.get(k, 1)) for k in ("sx", "sy", "sz"))
     if n["kind"] == "shape":
         kind = n["sub"]
         if kind in ("box", "prism"):
-            r = max(a) / 2
+            half = (a[0] / 2, a[1] / 2, a[2] / 2)
         elif kind == "ball":
-            r = a[0]
+            half = (a[0], a[0], a[0])
         elif kind == "cyl":
-            r = max(a[0], a[1], a[2] / 2)
+            r = max(a[0], a[1])
+            half = (r, a[2] / 2, r)
         elif kind == "cone":
-            r = max(a[0], a[1] / 2)
+            half = (a[0], a[1] / 2, a[0])
         else:
-            r = 0.5
-        return r * scale, 0.0
-    if n["kind"] == "prop":
-        if n["sub"] == "house":
-            return max(a[:3]) / 2 * scale, a[1] / 2 * scale
-        if n["sub"] in ("tree", "pine"):
-            return a[0] / 3 * scale, a[0] / 2 * scale
-    return 0.0, 0.0
+            return None
+        lift = 0.0
+    elif n["kind"] == "prop" and n["sub"] == "house":
+        half, lift = (a[0] / 2, a[1] / 2, a[2] / 2), a[1] / 2
+    elif n["kind"] == "prop" and n["sub"] in ("tree", "pine"):
+        half, lift = (a[0] / 3, a[0] / 2, a[0] / 3), a[0] / 2
+    else:
+        return None
+    half = (half[0] * sx, half[1] * sy, half[2] * sz)
+    tilted = abs(merged.get("rx", 0)) > 0.3 or abs(merged.get("rz", 0)) > 0.3
+    if tilted:                                 # unknown orientation: use the smallest size so we only flag certain cases
+        m = min(half)
+        half = (m, m, m)
+    return half, lift * sy, merged.get("ry", 0.0)
+
+
+def _inside(px, py, pz, half, yaw, shrink):
+    """Is the point (relative to the box centre) inside the box turned by yaw?"""
+    c, s_ = math.cos(-yaw), math.sin(-yaw)
+    lx, lz = px * c + pz * s_, -px * s_ + pz * c
+    return abs(lx) < half[0] * shrink and abs(py) < half[1] * shrink and abs(lz) < half[2] * shrink
 
 
 def _blocking(baked, nodes, by_id, c, i):
@@ -137,24 +166,24 @@ def _blocking(baked, nodes, by_id, c, i):
     between the camera and its target close to the camera; None if clear."""
     cx, cy, cz = c["x"], c["y"], c["z"]
     dx, dy, dz = c["tx"] - cx, c["ty"] - cy, c["tz"] - cz
-    length2 = dx * dx + dy * dy + dz * dz or 1
     for n in nodes:
         if n["kind"] not in ("shape", "prop") or not _visible(baked, n["id"], i, by_id):
             continue
-        r, lift = _radius(n, baked, i)
-        if r < 0.35:
+        ext = _extent(n, baked, i)
+        if not ext:
+            continue
+        half, lift, yaw = ext
+        if max(half) < 0.35:
             continue
         wx, wy, wz = _world(baked, n["id"], i, by_id)
         wy += lift
-        px, py, pz = wx - cx, wy - cy, wz - cz
         name = n["sub"] or n["kind"]
-        if px * px + py * py + pz * pz < (r * 0.9) ** 2:
-            return f"inside the {name} at ({wx:.1f}, {wy:.1f}, {wz:.1f})"
-        k = (px * dx + py * dy + pz * dz) / length2          # 0 at camera, 1 at target
-        if 0.0 < k < 0.6:
-            qx, qy, qz = px - k * dx, py - k * dy, pz - k * dz
-            if qx * qx + qy * qy + qz * qz < (r * 0.75) ** 2:
-                return f"looking straight into the {name} at ({wx:.1f}, {wy:.1f}, {wz:.1f}), which blocks the view of the target"
+        where = f"at ({wx:.1f}, {wy:.1f}, {wz:.1f})"
+        if _inside(cx - wx, cy - wy, cz - wz, half, yaw, 1.0):
+            return f"inside the {name} {where}"
+        for k in (0.08, 0.15, 0.25, 0.35, 0.45, 0.55):      # along the line to the target, near the camera
+            if _inside(cx + k * dx - wx, cy + k * dy - wy, cz + k * dz - wz, half, yaw, 0.9):
+                return f"looking straight into the {name} {where}, which blocks the view of the target"
     return None
 
 

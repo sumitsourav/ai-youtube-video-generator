@@ -65,6 +65,40 @@ def _loads_repairing(candidate):
     return None
 
 
+def _balanced(candidate):
+    """The candidate with its brackets made consistent: a closer that doesn't match
+    the open one first closes the open one, a closer with nothing open is dropped,
+    and anything still open at the end (a reply cut off or a forgotten `}`) is closed.
+    Strings are skipped so brackets inside them don't count."""
+    out, stack, in_str, esc = [], [], False, False
+    pair = {"{": "}", "[": "]"}
+    for ch in candidate:
+        if in_str:
+            out.append(ch)
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch in pair:
+            stack.append(pair[ch])
+        elif ch in "}]":
+            while stack and stack[-1] != ch:
+                out.append(stack.pop())
+            if not stack:
+                continue
+            stack.pop()
+        out.append(ch)
+    if in_str:
+        out.append('"')
+    out.extend(reversed(stack))
+    return "".join(out)
+
+
 def parse_json_loose(text):
     """json.loads that tolerates the usual model habits: code fences, a stray
     sentence before the object, trailing commas, doubled closing brackets."""
@@ -76,7 +110,9 @@ def parse_json_loose(text):
     if start == -1 or end <= start:
         return None
     candidate = text[start:end + 1]
-    for attempt in (candidate, re.sub(r",\s*([}\]])", r"\1", candidate)):
+    no_comments = re.sub(r"(?m)^\s*//.*$|(?<=[,\[{\s])//[^\n\"]*$", "", candidate)
+    no_commas = re.sub(r",\s*([}\]])", r"\1", no_comments)
+    for attempt in (candidate, no_commas, re.sub(r",\s*([}\]])", r"\1", _balanced(no_commas))):
         parsed = _loads_repairing(attempt)
         if parsed is not None:
             return parsed

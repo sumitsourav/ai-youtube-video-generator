@@ -11,6 +11,9 @@ from app.config import (
     GOOGLE_API_KEY_2,
     GROQ_API_KEY,
     HUGGINGFACE_API_KEY,
+    MODAL_LLM_MODEL,
+    MODAL_LLM_TOKEN,
+    MODAL_LLM_URL,
     OPENROUTER_API_KEY,
     TTS_ENGINE,
 )
@@ -30,6 +33,16 @@ logger = logging.getLogger("ai_video_generator")
 # prompts: gpt-oss-120b went from 373 reasoning tokens to 6 with effort=low,
 # and nemotron went from unusable to a clean 244-word script with exclude.
 _PROVIDERS = [
+    # Our own model on Modal: unmetered by free-tier quotas and able to see images,
+    # so it serves both the writing calls and the frame critic. Skipped when unset.
+    {
+        "name": "modal",
+        "base_url": MODAL_LLM_URL or "",
+        "api_key": MODAL_LLM_TOKEN if (MODAL_LLM_URL and MODAL_LLM_MODEL) else None,
+        "models": [MODAL_LLM_MODEL] if MODAL_LLM_MODEL else [],
+        "extra": {"reasoning_effort": "low"},
+        "vision": True,
+    },
     {
         "name": "groq",
         "base_url": "https://api.groq.com/openai/v1",
@@ -139,8 +152,19 @@ def _complete(prompt: str, max_tokens: int) -> str:
                     **provider["extra"],
                 )
                 content = response.choices[0].message.content
+                if (not content or not content.strip()) and response.choices[0].finish_reason == "length":
+                    # a reasoning model spent the whole budget thinking: give it room once
+                    logger.warning("%s ran out of tokens while thinking (%d); retrying with more", label, max_tokens)
+                    response = client.chat.completions.create(
+                        model=model,
+                        messages=[{"role": "user", "content": prompt}],
+                        max_tokens=min(max_tokens * 3, 32000),
+                        **provider["extra"],
+                    )
+                    content = response.choices[0].message.content
                 if not content or not content.strip():
                     errors.append(f"{label}: empty response")
+                    logger.warning("%s returned an empty answer (finish_reason=%s)", label, response.choices[0].finish_reason)
                     continue
                 if _looks_like_reasoning(content):
                     errors.append(f"{label}: returned reasoning instead of an answer")

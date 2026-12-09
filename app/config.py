@@ -14,6 +14,13 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 HUGGINGFACE_API_KEY = os.getenv("HUGGINGFACE_API_KEY")
 CEREBRAS_API_KEY = os.getenv("CEREBRAS_API_KEY")
+# Self-hosted OpenAI-compatible model on Modal (e.g. Qwen). When MODAL_LLM_URL and
+# MODAL_LLM_TOKEN are set it is tried before every free provider.
+# MODAL_LLM_URL is the endpoint's base URL ending in /v1; MODAL_LLM_TOKEN is the
+# proxy-auth credential as "<token id>.<token secret>" (sent as a Bearer token).
+MODAL_LLM_URL = os.getenv("MODAL_LLM_URL")
+MODAL_LLM_TOKEN = os.getenv("MODAL_LLM_TOKEN")
+MODAL_LLM_MODEL = os.getenv("MODAL_LLM_MODEL")
 
 # Backblaze B2 (optional). When all four are set, finished videos are uploaded
 # here instead of only staying on local disk, so they survive redeploys/restarts.
