@@ -812,7 +812,9 @@
     const own = t && t.suggestions && t.suggestions.length ? t.suggestions : null;
 
     if (t && t.render === "browser") {
-      styleNoteEl.textContent = "Cinematic 3D explainer, drawn in your browser: keep this tab open while it renders (usually under a minute). The script is written by AI: check commands and details before relying on them.";
+      styleNoteEl.textContent = t.id === "storyteller_3d"
+        ? "Animated 3D story, drawn in your browser: keep this tab open while it renders (usually under a minute). The story is written by AI: check names, numbers and claims before publishing."
+        : "Cinematic 3D explainer, drawn in your browser: keep this tab open while it renders (usually under a minute). The script is written by AI: check commands and details before relying on them.";
       styleNoteEl.hidden = false;
     } else if (t && t.group && t.group.toLowerCase().startsWith("animated")) {
       styleNoteEl.textContent = "Animated explainer, drawn by code. The script is written by AI: check commands and details before relying on them.";

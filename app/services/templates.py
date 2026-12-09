@@ -132,6 +132,28 @@ Write it as a narrated short story with a beginning, a turn and an ending.
         "narration": "",
         "visuals": "",
     },
+    # A directed story told in a toon-shaded 3D diorama: characters, camera
+    # shots and light that follows the story's mood. Same browser-render path.
+    "storyteller_3d": {
+        "label": "3D storyteller",
+        "description": "A short animated story with characters, camera shots and mood lighting, rendered in your browser",
+        "group": "Animated (drawn by code)",
+        "voice": "Gregory",
+        "music_mood": "cinematic",
+        "use_archival": False,
+        "render": "browser",
+        "script": "story",
+        "suggestions": [
+            "How one missing semicolon crashed a rocket",
+            "The day the internet nearly broke",
+            "Why the Trojan horse really worked",
+            "How a small town beat a giant flood",
+            "The bridge that taught engineers a lesson",
+            "How a castle defended itself in layers",
+        ],
+        "narration": "",
+        "visuals": "",
+    },
     "kids": {
         "label": "Kids' story",
         "description": "Playful, wide-eyed narration over bright, simple visuals",

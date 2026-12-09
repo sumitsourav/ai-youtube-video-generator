@@ -150,6 +150,7 @@ export async function renderPackage(pkg, opts = {}) {
       const cue = cueAt(pkg.captions, t);
       stage.render({
         t,
+        look: scene.look ? scene.look(local) : null,
         camera: scene.camera(local),
         hud: {
           ...hud,

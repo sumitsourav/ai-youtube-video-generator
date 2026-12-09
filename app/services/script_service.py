@@ -252,9 +252,12 @@ def generate_script_and_keywords(topic, length_minutes=2, template=None):
     """
     style = get_template(template)
     if style.get("render") in ("coded", "browser"):
-        from app.services.tutorial_script import generate_tutorial_beats
+        if style.get("script") == "story":
+            from app.services.story_script import generate_story_beats as generate_beats
+        else:
+            from app.services.tutorial_script import generate_tutorial_beats as generate_beats
 
-        return generate_tutorial_beats(
+        return generate_beats(
             topic, length_minutes, style,
             complete=_complete,
             word_target=_compensated_word_target,

@@ -8,6 +8,7 @@
 import { FlowScene } from './flow3d.js';
 import { StackScene } from './stack3d.js';
 import { CodeScene, TerminalScene } from './panels.js';
+import { StoryScene } from './story/story3d.js';
 import { CompareScene, PointsScene, TitleScene } from './cards.js';
 
 const REGISTRY = {
@@ -18,6 +19,7 @@ const REGISTRY = {
   compare: CompareScene,
   points: PointsScene,
   title: TitleScene,
+  story: StoryScene,
 };
 
 export function buildScene(spec, duration) {

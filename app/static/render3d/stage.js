@@ -44,13 +44,25 @@ export class Stage {
     this.scene.environmentIntensity = 0.55;
     pmrem.dispose();
 
-    this.scene.add(new THREE.HemisphereLight(0x9bbcff, 0x0d1117, 0.7));
+    const hemi = new THREE.HemisphereLight(0x9bbcff, 0x0d1117, 0.7);
+    this.scene.add(hemi);
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(5, 9, 12);
     this.scene.add(key);
     const rim = new THREE.DirectionalLight(0x6aa8ff, 1.6);
     rim.position.set(-8, 4, -8);
     this.scene.add(rim);
+    this.lights = { hemi, key, rim };
+
+    // Shadows are only switched on by looks that ask for them (the story
+    // worlds); the tech scenes stay shadowless.
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    key.shadow.mapSize.set(2048, 2048);
+    const sc = key.shadow.camera;
+    sc.left = -22; sc.right = 22; sc.top = 22; sc.bottom = -22; sc.near = 1; sc.far = 80;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.03;
 
     this.env = new Environment(this.scene);
     this.content = new THREE.Group();
@@ -71,6 +83,59 @@ export class Stage {
 
     this.hud = new Hud();
     this.attached = null;
+    this.techBackground = this.scene.background;
+    this.lookKey = 'tech';
+    this.skyCache = new Map();
+  }
+
+  /** Restyle the stage for a scene: sky, fog, lights, shadows, bloom and
+   * whether the neon backdrop is shown. `look` null/undefined = the default
+   * tech look. Applied only when the look's key changes, so a scene can hand
+   * back its look every frame for free. */
+  applyLook(look) {
+    const key = look ? look.key : 'tech';
+    if (key === this.lookKey) return;
+    this.lookKey = key;
+    const { hemi, key: sun, rim } = this.lights;
+
+    if (!look) {
+      this.scene.background = this.techBackground;
+      this.scene.fog = null;
+      hemi.color.set(0x9bbcff); hemi.groundColor.set(0x0d1117); hemi.intensity = 0.7;
+      sun.color.set(0xffffff); sun.intensity = 2.4; sun.position.set(5, 9, 12); sun.castShadow = false;
+      rim.color.set(0x6aa8ff); rim.intensity = 1.6;
+      this.env.floor.visible = true; this.env.dust.visible = true;
+      if (this.bloom) { this.bloom.strength = 0.62; this.bloom.threshold = 1.0; }
+      this.scene.environmentIntensity = 0.55;
+      return;
+    }
+
+    this.env.floor.visible = false;
+    this.env.dust.visible = false;
+    this.scene.background = this.skyTexture(look.sky);
+    this.scene.fog = look.fog ? new THREE.Fog(look.fog.color, look.fog.near, look.fog.far) : null;
+    hemi.color.set(look.hemi.sky); hemi.groundColor.set(look.hemi.ground); hemi.intensity = look.hemi.i;
+    sun.color.set(look.sun.color); sun.intensity = look.sun.i; sun.position.set(...look.sun.pos);
+    sun.castShadow = look.shadows !== false;
+    rim.color.set(look.rim.color); rim.intensity = look.rim.i;
+    if (this.bloom) { this.bloom.strength = look.bloom ?? 0.2; this.bloom.threshold = 1.0; }
+    this.scene.environmentIntensity = look.env ?? 0.25;
+  }
+
+  skyTexture(stops) {
+    const id = stops.join('|');
+    if (!this.skyCache.has(id)) {
+      const c = document.createElement('canvas');
+      c.width = 8; c.height = 512;
+      const g = c.getContext('2d');
+      const grad = g.createLinearGradient(0, 0, 0, 512);
+      stops.forEach((col, i) => grad.addColorStop(i / (stops.length - 1), col));
+      g.fillStyle = grad; g.fillRect(0, 0, 8, 512);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      this.skyCache.set(id, t);
+    }
+    return this.skyCache.get(id);
   }
 
   attach(group) {
@@ -82,13 +147,15 @@ export class Stage {
     if (group) this.content.add(group);
   }
 
-  /** frame: { t, camera: {position, target, fov?}, hud } */
+  /** frame: { t, camera: {position, target, fov?, roll?}, hud, look? } */
   render(frame) {
+    this.applyLook(frame.look);
     const cam = frame.camera;
     this.camera.position.copy(cam.position);
     this.camera.fov = cam.fov || FOV;
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(cam.target);
+    if (cam.roll) this.camera.rotateZ(cam.roll);
     if (cam.floorY !== undefined) this.env.frame(cam.target.y, cam.floorY);
     this.env.update(frame.t);
 
