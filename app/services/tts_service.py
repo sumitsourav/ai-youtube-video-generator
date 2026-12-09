@@ -8,6 +8,8 @@ import sys
 import tempfile
 from app.config import (
     AUDIO_NAME,
+    EDGE_RATE,
+    EDGE_VOICE,
     ELEVENLABS_API_KEY,
     POLLY_ENGINE,
     POLLY_RATE,
@@ -79,6 +81,11 @@ class TTSService:
                 raise ImportError("elevenlabs not installed. Run: pip install elevenlabs")
             if not ELEVENLABS_API_KEY:
                 raise ValueError("ELEVENLABS_API_KEY not set in .env")
+        elif self.engine == "edge":
+            try:
+                import edge_tts  # noqa: F401
+            except ImportError:
+                raise ImportError("edge-tts not installed. Run: pip install edge-tts")
         elif self.engine == "polly":
             try:
                 import boto3  # noqa: F401
@@ -233,9 +240,59 @@ class TTSService:
             return self.generate_elevenlabs(text)
         elif self.engine == "polly":
             return self.generate_polly(text)
+        elif self.engine == "edge":
+            return self.generate_edge(text)
         else:
             raise ValueError(f"Unknown engine: {self.engine}")
-    
+
+    def generate_edge(self, text):
+        """Neural voices over Microsoft's Edge read-aloud service: free, no key,
+        and it reports each word's start time, so captions stay exactly in sync
+        as they do with Polly. It is an unofficial endpoint, so a failure (no
+        network, throttling, the service changing) falls back to gTTS rather than
+        failing the video."""
+        print("🎙️  Generating audio using Edge neural voice...")
+        voice = _edge_voice(self.voice)
+        rate = EDGE_RATE
+        try:
+            self._edge_synthesize(text, voice, rate)
+            # Same self-correction as Polly: the script's real length is only
+            # known once it has been spoken, so measure and correct once.
+            if self.target_seconds:
+                actual = _probe_duration(self.audio_path)
+                if actual and abs(actual - self.target_seconds) > _RETRY_TOLERANCE_SECONDS:
+                    corrected = _edge_rate_for(rate, actual / self.target_seconds)
+                    if corrected != rate:
+                        print(f"   {actual:.0f}s vs {self.target_seconds}s target, retrying at {corrected}")
+                        self._edge_synthesize(text, voice, corrected)
+        except Exception as err:
+            print(f"⚠️  Edge voice failed ({err}); falling back to gTTS")
+            self.word_timings = None
+            return self.generate_gtts(text)
+        print(f"✅ Audio saved to {self.audio_path}")
+        return self.audio_path
+
+    def _edge_synthesize(self, text, voice, rate):
+        import asyncio
+        import edge_tts
+
+        words = []
+
+        async def run():
+            comm = edge_tts.Communicate(text, voice, rate=rate, boundary="WordBoundary")
+            with open(self.audio_path, "wb") as handle:
+                async for chunk in comm.stream():
+                    if chunk["type"] == "audio":
+                        handle.write(chunk["data"])
+                    elif chunk["type"] == "WordBoundary":
+                        # offsets arrive in 100-nanosecond ticks
+                        words.append({"word": chunk["text"], "start": chunk["offset"] / 1e7})
+
+        _run_async(run())
+        if not words or not os.path.exists(self.audio_path) or os.path.getsize(self.audio_path) < 1000:
+            raise RuntimeError("the service returned no audio")
+        self.word_timings = words
+
     def list_available_voices(self):
         """List available voices for current engine"""
         if self.engine == "pyttsx3":
@@ -249,6 +306,59 @@ class TTSService:
         else:
             print(f"Voice listing not implemented for {self.engine}")
             return []
+
+
+# Polly voice names the templates use, mapped to the closest Edge neural voice.
+_EDGE_VOICE_FOR = {
+    "Gregory": "en-US-AndrewNeural", "Matthew": "en-US-GuyNeural", "Stephen": "en-US-ChristopherNeural",
+    "Joanna": "en-US-AriaNeural", "Ruth": "en-US-JennyNeural", "Kendra": "en-US-MichelleNeural",
+    "Amy": "en-GB-SoniaNeural", "Brian": "en-GB-RyanNeural",
+}
+
+
+def _edge_voice(requested):
+    """An explicit EDGE_VOICE setting wins; otherwise a template's Polly voice name
+    maps to its closest Edge voice, and anything unknown gets the default."""
+    if os.getenv("EDGE_VOICE"):
+        return EDGE_VOICE
+    if requested and requested.endswith("Neural"):
+        return requested
+    return _EDGE_VOICE_FOR.get(requested, EDGE_VOICE)
+
+
+def _edge_rate_for(rate, factor):
+    """Edge rates are signed percents relative to normal speed. Speaking faster
+    by `factor` shortens the audio by that factor, so scale the speed multiplier,
+    clamped where the voice still sounds natural."""
+    current = 1 + float(rate.rstrip("%")) / 100
+    scaled = max(0.8, min(1.3, current * factor))
+    return f"{round((scaled - 1) * 100):+d}%"
+
+
+def _run_async(coro):
+    """Run a coroutine to completion from sync code, including when a loop is
+    already running on this thread (then it goes to a helper thread)."""
+    import asyncio
+    import threading
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    box = {}
+
+    def target():
+        try:
+            box["value"] = asyncio.run(coro)
+        except BaseException as err:  # noqa: BLE001 - re-raised below
+            box["error"] = err
+
+    thread = threading.Thread(target=target)
+    thread.start()
+    thread.join()
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
 
 
 def _to_ssml(text, rate=None):

@@ -58,6 +58,10 @@ TTS_ENGINE = os.getenv("TTS_ENGINE", "pyttsx3")
 # the render.
 POLLY_REGION = os.getenv("POLLY_REGION", "us-east-1")
 POLLY_VOICE_ID = os.getenv("POLLY_VOICE_ID", "Gregory")
+# Free neural voices (TTS_ENGINE=edge). Rate is a signed percent; a little under
+# normal speed suits storytelling.
+EDGE_VOICE = os.getenv("EDGE_VOICE", "en-US-AndrewNeural")
+EDGE_RATE = os.getenv("EDGE_RATE", "-8%")
 POLLY_ENGINE = os.getenv("POLLY_ENGINE", "long-form")
 # long-form already reads at a measured 127 wpm unprompted, so unlike the
 # neural voices it needs no slowing down. See _fit_rate in tts_service.py.
