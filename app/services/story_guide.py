@@ -22,6 +22,7 @@ EXPRESSIONS = [
 ARMS = ["point", "up", "hips", "fold", "shrug", "fist", "hug"]
 SIZES = ["wide", "medium", "close", "insert"]
 ANGLES = ["eye", "low", "high", "dutch"]
+EFFECTS = ["burst", "puff", "stars", "ring"]
 MOVES = ["hold", "push_in", "pull_back", "crane_up", "low_track", "orbit", "whip", "snap_zoom"]
 
 # ---------------------------------------------------------------------------
@@ -78,7 +79,8 @@ Directing - each beat is a short scene with a place, a light, the characters pre
 - Match the shot to the line. Establish where we are with a "wide". Use a "medium" for people talking or reacting. Use a "close" only for a feeling or a reveal, and save it - used on every beat it stops meaning anything. Use an "insert" for an important object.
 - Move the camera for a reason: "push_in" when tension or attention builds; "pull_back" to reveal the bigger picture or show isolation; "crane_up" to show scale or rising consequence; "low_track" to follow movement; "orbit" for a heroic or important figure; "whip" or "snap_zoom" for a sudden surprise; "hold" when stillness is the point. A beat that is all "hold" is dull; one that is all movement is exhausting.
 - Angle carries power: "low" makes someone imposing, "high" makes them small or trapped, "dutch" is for panic or things being wrong. Default to "eye".
-- Set "impact": true on the one shot where something hits, crashes or is revealed - the camera shakes.
+- Set "impact": true on the one shot where something hits, crashes or is revealed - the camera shakes and a comic burst pops beside the character. Use it once or twice in the whole story, never more.
+- A shot may also carry an "fx" comic card for its first moments: "burst" for a hit or a sudden idea, "puff" for a landing or a fast stop, "stars" for a dazed or stunned character, "ring" for an alarm or a shockwave. Use them sparingly; they only land when they are rare.
 - Characters act through "acts": each key is a cast id and gives the expression, an arm gesture and optionally "to" (an x position, -4 to 4, to walk to). An act persists until changed, so only write what changes. Don't leave the focus character expressionless: a reaction shot is the whole point of a close-up.
 - Vary expressions with the emotional beat: curiosity (confused, idea), pride (smug, joy), dread (worried, fear, terror), shock (shock, awe), anger (angry, furious), shame (sheepish, sad). Pair the arm to the feeling: "point" to accuse or direct, "up" for alarm, "fist" for resolve, "shrug" for helplessness, "hips" for confidence, "fold" for scepticism.
 - "focus" is whose face or body the camera frames; leave it out for a wide that holds everyone.
@@ -96,7 +98,7 @@ SCENE: <the next scene as one line of compact JSON>
 NARRATION: <...>
 
 Cast rules: 2 to 4 characters. "role" is one of {roles}. Optional per character: "variant" (0-5, changes outfit and skin), "hat" ({hats}), "glasses" (true), "color" (a hex jacket colour). Give them distinct looks so viewers can tell them apart. Characters are generic figures: a real person is represented by a role and a hat, never named on screen.
-Places: {places}. Times: {times}. Expressions: {expressions}. Arms: {arms}. Sizes: {sizes}. Angles: {angles}. Moves: {moves}.
+Places: {places}. Times: {times}. Expressions: {expressions}. Arms: {arms}. Sizes: {sizes}. Angles: {angles}. Moves: {moves}. Effects: {effects}.
 Every SCENE is one line of compact valid JSON. Use only the words listed above. Only cast ids may appear in "present", "focus" and "acts"."""
 
 
@@ -105,7 +107,7 @@ def prompt(topic, shape, beats, per_beat_words, target_words, per_beat_seconds):
     fmt = _FORMAT.format(
         roles=", ".join(ROLES), hats=", ".join(HATS), places=", ".join(PLACES), times=", ".join(TIMES),
         expressions=", ".join(EXPRESSIONS), arms=", ".join(ARMS), sizes=", ".join(SIZES),
-        angles=", ".join(ANGLES), moves=", ".join(MOVES),
+        angles=", ".join(ANGLES), moves=", ".join(MOVES), effects=", ".join(EFFECTS),
     )
     return f"""Write a short animated story for a vertical video about: {topic}
 

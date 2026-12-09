@@ -34,6 +34,7 @@ _ARMS = set(guide.ARMS)
 _SIZES = set(guide.SIZES)
 _ANGLES = set(guide.ANGLES)
 _MOVES = set(guide.MOVES)
+_EFFECTS = set(guide.EFFECTS)
 
 # words a model reaches for that mean one of ours
 _EXPR_ALIAS = {
@@ -134,6 +135,9 @@ def normalize_story_scene(raw, cast, previous_time="day"):
             shot["focus"] = next(iter(acts), present[0])
         if s.get("impact") is True:
             shot["impact"] = True
+        fx = _pick(s.get("fx"), _EFFECTS)
+        if fx:
+            shot["fx"] = fx
         shot_time = _pick(s.get("time"), _TIMES)
         if shot_time:
             shot["time"] = shot_time

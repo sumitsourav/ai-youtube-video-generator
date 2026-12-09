@@ -13,6 +13,7 @@ import { buildPlace } from './places.js';
 import { Actor, blinking } from './actors.js';
 import { cameraFor } from './shots.js';
 import { lookFor } from './look.js';
+import { Effect } from './effects.js';
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const smooth = (v) => v * v * (3 - 2 * v);
@@ -50,6 +51,15 @@ export class StoryScene {
       end: (i + 1 < raw.length ? raw[i + 1].at : 1) * this.duration,
     }));
     this.timeline = this.buildTimeline();
+
+    // one effect card per shot that asks for one (an impact shot gets a burst)
+    this.effects = this.shots.map((shot) => {
+      const kind = shot.fx || (shot.impact ? 'burst' : null);
+      if (!kind) return null;
+      const fx = new Effect(kind);
+      this.group.add(fx.mesh);
+      return fx;
+    });
   }
 
   /** Per-actor script: when each acts / walks, resolved once. */
@@ -121,6 +131,13 @@ export class StoryScene {
       a.group.position.set(x, 0, a.z);
       a.draw(pose);
     });
+    const i = this.shotIndexAt(t);
+    this.effects.forEach((fx, j) => {
+      if (!fx) return;
+      if (j !== i) { fx.show(null); return; }
+      const subject = this.subjectFor(this.shots[j]);
+      fx.show(t - this.shots[j].start, subject.x + (fx.kind === 'puff' ? 0 : 1.2), fx.kind === 'puff' ? 0.3 : 1.9, subject.z + 0.6);
+    });
   }
 
   subjectFor(shot) {
@@ -143,6 +160,9 @@ export class StoryScene {
     this.actors.forEach((a) => {
       a.card.rotation.y = Math.atan2(cam.position.x - a.x, cam.position.z - a.z) * 0.85;
     });
+    this.effects.forEach((fx) => {
+      if (fx) fx.mesh.rotation.y = Math.atan2(cam.position.x - fx.mesh.position.x, cam.position.z - fx.mesh.position.z);
+    });
     return { position: cam.position, target: cam.target, roll: cam.roll, fov: cam.fov };
   }
 
@@ -156,6 +176,13 @@ export class StoryScene {
     const k = smooth(clamp01((t - this.shots[i].start) / 0.8));
     const look = lookFor(prev, cur, cur === prev ? 0 : k);
     this.actors.forEach((a) => a.tint(look.tint));
+    // windows glow as the light goes
+    if (!this.glows) {
+      this.glows = [];
+      this.group.traverse((o) => { if (o.material && o.material.userData && o.material.userData.glow) this.glows.push(o.material); });
+    }
+    const dark = clamp01((1 - (look.tint[0] + look.tint[1] + look.tint[2]) / 3) / 0.35);
+    this.glows.forEach((m) => { m.emissiveIntensity = 0.18 + 1.5 * dark; });
     return look;
   }
 

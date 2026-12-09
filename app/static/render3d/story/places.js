@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import {
-  ball, banner, barrel, box, cloud, cone, crate, cyl, fence, flat, ground, hill, house, lamp, pine, place, prism,
+  ball, banner, barrel, box, bush, cloud, hay, signpost, stones, tuft, cone, crate, cyl, fence, flat, ground, hill, house, lamp, pine, place, prism,
   rock, table, toon, tree,
 } from './kit.js';
 
@@ -29,6 +29,20 @@ function flowers(g, rnd, n, cols = ['#ff7aa8', '#ffd24a', '#ffffff', '#8ab4ff'])
   }
 }
 
+// grass tufts and bushes scattered on the open ground, kept off the path and the
+// area right behind the characters so nothing sprouts through a character
+function dress(g, rnd, { tufts = 30, bushes = 6, zNear = 4, zFar = -16 } = {}) {
+  for (let i = 0; i < tufts; i += 1) {
+    const x = -22 + rnd() * 44;
+    if (Math.abs(x) < 1.6) continue;
+    g.add(place(tuft(i % 3 ? '#4e9a45' : '#5fae52'), x, 0, zFar + rnd() * (zNear - zFar), rnd() * 3));
+  }
+  for (let i = 0; i < bushes; i += 1) {
+    const side = i % 2 ? 1 : -1;
+    g.add(place(bush(0.7 + rnd() * 0.7, i % 3 ? '#4a9e50' : '#5cb05c'), side * (7 + rnd() * 14), 0, -7 - rnd() * 8, rnd() * 3));
+  }
+}
+
 const BUILDERS = {
   meadow() {
     const g = new THREE.Group();
@@ -43,6 +57,9 @@ const BUILDERS = {
     g.add(place(fence(10), 11, 0, -3.8, -0.15));
     [[-7, 3.2], [8.5, 4.2], [-12, 1]].forEach(([x, z]) => g.add(place(rock(0.7 + (x % 3) * 0.1), x, 0.3, z)));
     flowers(g, rnd, 40);
+    dress(g, rnd, { tufts: 40, bushes: 8 });
+    g.add(place(signpost(), -4.8, 0, -4.4, 0.25));
+    g.add(place(stones(5, 3.5, 3.6, 8.5, 5.2), 0, 0, 0));
     sky(g, rnd);
     return g;
   },
@@ -77,6 +94,8 @@ const BUILDERS = {
     [-1.7, 1.7].forEach((x) => stall.add(place(box(0.12, 2.7, 0.12, '#7a5230', { t: 0.03 }), x, 1.35, -0.6)));
     g.add(place(stall, 9, 0, 1.2));
     flowers(g, rnd, 18);
+    dress(g, rnd, { tufts: 16, bushes: 4, zFar: -8 });
+    [[-9.5, 3.4], [-8.2, 3.9]].forEach(([x, z]) => g.add(place(hay(), x, 0, z, 0.3)));
     sky(g, rnd, 4);
     return g;
   },
@@ -128,10 +147,10 @@ const BUILDERS = {
     g.add(ground('#79c466'));
     const water = new THREE.Mesh(new THREE.PlaneGeometry(90, 11), toon('#4aa8e0'));
     water.rotation.x = -Math.PI / 2;
-    water.position.set(0, -0.3, -9);
+    water.position.set(0, 0.03, -9);
     g.add(water);
-    g.add(flat(90, 0.9, '#d8c79a', 0, -3.2, 0.02));
-    g.add(flat(90, 0.9, '#c9b888', 0, -14.4, 0.02));
+    g.add(flat(90, 0.9, '#d8c79a', 0, -3.2, 0.025));
+    g.add(flat(90, 0.9, '#c9b888', 0, -14.4, 0.025));
     g.add(place(ground('#6db85a', 90), 0, 0, -48));
     // the bridge: planks, rails and posts across the river
     const bridge = new THREE.Group();
@@ -142,7 +161,7 @@ const BUILDERS = {
     });
     [-5, 5].forEach((z) => [-1.8, 1.8].forEach((x) => bridge.add(place(box(0.4, 1.3, 0.4, '#6a4426', { t: 0.04 }), x, 0.0, z))));
     g.add(place(bridge, 6, 0, -9));
-    [[-8, -3], [-13, -5], [14, -4], [-2, 4]].forEach(([x, z]) => g.add(place(rock(0.55 + rnd() * 0.5), x, 0.2, z)));
+    [[-11, -3], [-14, -5], [14, -4], [-2, 5.5]].forEach(([x, z]) => g.add(place(rock(0.55 + rnd() * 0.5), x, 0.2, z)));
     for (let i = 0; i < 26; i += 1) {
       const x = -22 + rnd() * 44;
       g.add(place(cone(0.1, 1.3 + rnd(), '#5a9a4a', { ink: false, shadow: false }), x, 0.65, -3.5 - rnd() * 0.6));
@@ -150,6 +169,7 @@ const BUILDERS = {
     [[-14, -17, 6.5], [-5, -19, 5.5], [13, -18, 7], [24, -20, 6]].forEach(([x, z, h]) => g.add(place(tree(h, '#4fae5a'), x, 0, z)));
     [[-24, -2, 6], [22, -1, 5.5]].forEach(([x, z, h]) => g.add(place(tree(h), x, 0, z)));
     [[-30, -42, 13, '#6fb85c'], [20, -48, 17, '#5ea84e']].forEach(([x, z, r, c]) => g.add(place(hill(r, c), x, -r * 0.18, z)));
+    dress(g, rnd, { tufts: 24, bushes: 5, zFar: -3 });
     sky(g, rnd);
     return g;
   },
@@ -201,6 +221,7 @@ const BUILDERS = {
     [[-24, -26, 11, '#6fb85c'], [20, -34, 15, '#5ea84e'], [-8, -50, 18, '#78c262']].forEach(([x, z, r, c]) => g.add(place(hill(r, c), x, -r * 0.18, z)));
     [[-12, -6, 5], [13, -10, 5.5], [-17, -16, 6]].forEach(([x, z, h]) => g.add(place(tree(h), x, 0, z)));
     flowers(g, rnd, 24);
+    dress(g, rnd, { tufts: 30, bushes: 5 });
     sky(g, rnd);
     return g;
   },

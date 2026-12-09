@@ -94,6 +94,7 @@ export function house(w, h, d, wall, roof, { door = '#6b4423', window: win = '#f
   for (const sx of [0.22, 0.38]) {
     const pane = box(0.8, 0.8, 0.1, win, { t: 0.04, shadow: false });
     pane.material = toon(win, { emissive: new THREE.Color(win), emissiveIntensity: 0.18 });
+    pane.material.userData.glow = true;   // brightens when the light goes down
     g.add(place(pane, w * sx, h * 0.62, d / 2 + 0.05));
   }
   g.add(place(box(0.45, 1.1, 0.45, '#8a8a92'), w * 0.28, h + h * 0.38, -d * 0.1));
@@ -178,5 +179,49 @@ export function banner(color, w = 1.0, h = 2.4) {
   const g = new THREE.Group();
   g.add(place(cyl(0.05, 0.05, h + 0.4, '#3a3a48', { ink: false }), 0, (h + 0.4) / 2, 0));
   g.add(place(box(w, h, 0.06, color, { t: 0.03 }), w / 2 + 0.05, h * 0.55, 0));
+  return g;
+}
+
+/** A round bush: a few overlapping balls. */
+export function bush(r = 0.9, color = '#4a9e50') {
+  const g = new THREE.Group();
+  g.add(place(ball(r, color, { t: 0.05 }), 0, r * 0.7, 0));
+  g.add(place(ball(r * 0.7, color, { t: 0.05 }), r * 0.8, r * 0.5, 0.2));
+  g.add(place(ball(r * 0.6, color, { t: 0.05 }), -r * 0.75, r * 0.45, -0.15));
+  return g;
+}
+
+/** A tuft of grass blades. */
+export function tuft(color = '#4e9a45') {
+  const g = new THREE.Group();
+  for (let i = -1; i <= 1; i += 1) g.add(place(cone(0.07, 0.55 - Math.abs(i) * 0.12, color, { ink: false, shadow: false }, 5), i * 0.1, 0.27, 0));
+  return g;
+}
+
+/** A wooden signpost with two boards. */
+export function signpost() {
+  const g = new THREE.Group();
+  g.add(place(box(0.16, 2.4, 0.16, '#6e4726', { t: 0.03 }), 0, 1.2, 0));
+  g.add(place(box(1.5, 0.45, 0.1, '#c9a06a', { t: 0.03 }), 0.45, 2.1, 0.12, 0.05));
+  g.add(place(box(1.3, 0.4, 0.1, '#d8b27a', { t: 0.03 }), -0.4, 1.5, -0.12, -0.08));
+  return g;
+}
+
+/** A hay bale. */
+export function hay() {
+  const g = new THREE.Group();
+  g.add(place(box(1.4, 0.9, 0.9, '#e0c25a', { t: 0.05 }), 0, 0.45, 0));
+  g.add(place(box(1.44, 0.1, 0.94, '#b8963a', { ink: false }), 0, 0.3, 0));
+  g.add(place(box(1.44, 0.1, 0.94, '#b8963a', { ink: false }), 0, 0.62, 0));
+  return g;
+}
+
+/** Flat stepping stones along a line. */
+export function stones(n, x0, z0, x1, z1) {
+  const g = new THREE.Group();
+  for (let i = 0; i < n; i += 1) {
+    const k = n === 1 ? 0 : i / (n - 1);
+    g.add(place(cyl(0.45, 0.5, 0.1, '#b8b3a6', { t: 0.03 }, 8), x0 + (x1 - x0) * k, 0.05, z0 + (z1 - z0) * k));
+  }
   return g;
 }

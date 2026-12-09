@@ -66,7 +66,9 @@ def _build_scenes(beats, windows):
     for beat, (start, end) in zip(beats, windows):
         spec = beat.get("scene")
         scene = None
-        if spec:
+        # story scenes are 3D diorama directions only the browser can draw; on
+        # the server such a beat shows its narration as key points, by design
+        if spec and spec.get("type") != "story":
             try:
                 scene = build_scene(spec, end - start)
             except Exception:
