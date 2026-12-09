@@ -4,9 +4,14 @@
 // (app/services/coded/draw.py) so a cache is amber and a database is green
 // whichever renderer drew the video.
 
-export const W = 720;
-export const H = 1280;
-export const FPS = 24;
+// Layouts are written in a 720x1280 space (LW x LH) and drawn at SCALE times that
+// size: 1080x1920 output, the resolution Shorts viewers expect.
+export const LW = 720;
+export const LH = 1280;
+export const SCALE = 1.5;
+export const W = LW * SCALE;
+export const H = LH * SCALE;
+export const FPS = 30;
 
 export const PALETTE = {
   bg: '#0d1117', bg2: '#121821', panel: '#161b22', panel2: '#21262d', border: '#363d46',

@@ -31,9 +31,9 @@ PACKAGE_VERSION = 1
 
 # Must match the browser renderer's canvas; the package states them so the two
 # can't silently drift apart.
-FRAME_WIDTH = 720
-FRAME_HEIGHT = 1280
-FRAME_RATE = 24
+FRAME_WIDTH = 1080
+FRAME_HEIGHT = 1920
+FRAME_RATE = 30
 
 # The browser draws its own captions, in a bigger face than the ffmpeg
 # renderers, so a cue can carry a few more characters.

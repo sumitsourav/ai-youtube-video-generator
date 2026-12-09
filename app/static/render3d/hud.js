@@ -7,7 +7,7 @@
 // banner below it, captions in the bottom strip.
 
 import * as THREE from 'three';
-import { W, H, css, easeOut, clamp01 } from './theme.js';
+import { W, H, LW, LH, SCALE, css, easeOut, clamp01 } from './theme.js';
 import { SANS, fillRR, font, makeCanvas, roundRect, strokeRR, text, wrap, fitFont } from './draw2d.js';
 import { canvasTexture } from './textures.js';
 
@@ -16,7 +16,7 @@ export const LAYOUT = {
   contentTop: 160,
   contentBottom: 930,
   bannerTop: 946,
-  captionBottom: 1236,
+  captionBottom: 1040,
 };
 
 export class Hud {
@@ -46,10 +46,11 @@ export class Hud {
     this.signature = sig;
 
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, W, H);
+    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    ctx.clearRect(0, 0, LW, LH);
     if ((state.veil ?? 0) > 0.002) {
       ctx.fillStyle = `rgba(13,17,23,${clamp01(state.veil)})`;
-      ctx.fillRect(0, 0, W, H);
+      ctx.fillRect(0, 0, LW, LH);
     }
     this.drawTitle(state.title, state.titleAlpha ?? 1);
     this.drawBanner(state.banner);
@@ -60,7 +61,7 @@ export class Hud {
   drawTitle(str, alpha) {
     if (!str || alpha <= 0) return;
     const ctx = this.ctx;
-    const f = fitFont(ctx, '700', SANS, str, W - 100, 40, 26);
+    const f = fitFont(ctx, '700', SANS, str, LW - 100, 40, 26);
     const slide = (1 - easeOut(alpha)) * 14;
     const y = LAYOUT.titleBaseline + slide;
     fillRR(ctx, 40, y - 34, 6, 44, 3, 'blue', alpha);
@@ -72,12 +73,12 @@ export class Hud {
     const ctx = this.ctx;
     const a = banner.alpha;
     const f = font('400', 25);
-    const lines = wrap(ctx, banner.text, f, W - 80 - 56).slice(0, 3);
+    const lines = wrap(ctx, banner.text, f, LW - 80 - 56).slice(0, 3);
     const lineH = 33;
     const h = Math.max(64, 30 + lines.length * lineH);
     const top = LAYOUT.bannerTop + (1 - a) * 10;
-    fillRR(ctx, 40, top, W - 80, h, 18, 'panel2', 0.93 * a);
-    strokeRR(ctx, 40, top, W - 80, h, 18, banner.accent || 'blue', 0.75 * a, 1.8);
+    fillRR(ctx, 40, top, LW - 80, h, 18, 'panel2', 0.93 * a);
+    strokeRR(ctx, 40, top, LW - 80, h, 18, banner.accent || 'blue', 0.75 * a, 1.8);
     fillRR(ctx, 54, top + 16, 5, h - 32, 2.5, banner.accent || 'blue', a);
     lines.forEach((ln, i) => text(ctx, ln, 74, top + 20 + 25 + i * lineH - 6, { f, color: 'text', alpha: a }));
   }
@@ -87,10 +88,10 @@ export class Hud {
     if (caption.words) { this.drawKineticCaption(caption); return; }
     const ctx = this.ctx;
     const f = font('700', 50);
-    const lines = wrap(ctx, caption.text, f, W - 90).slice(0, 2);
+    const lines = wrap(ctx, caption.text, f, LW - 90).slice(0, 2);
     const lineH = 62;
     const scale = 0.92 + 0.08 * easeOut(caption.pop ?? 1);
-    const cx = W / 2;
+    const cx = LW / 2;
     const cy = LAYOUT.captionBottom - ((lines.length - 1) * lineH) / 2 - 16;
 
     ctx.save();
@@ -121,7 +122,7 @@ Hud.prototype.drawKineticCaption = function drawKineticCaption(caption) {
   const f = font('700', 52);
   ctx.font = f;
   const space = ctx.measureText(' ').width;
-  const maxW = W - 90;
+  const maxW = LW - 90;
   const lines = [[]];
   let lineW = 0;
   caption.words.forEach((w, i) => {
@@ -132,7 +133,7 @@ Hud.prototype.drawKineticCaption = function drawKineticCaption(caption) {
   });
   const lineH = 64;
   const scale = 0.92 + 0.08 * easeOut(caption.pop ?? 1);
-  const cx = W / 2;
+  const cx = LW / 2;
   const cy = LAYOUT.captionBottom - ((lines.length - 1) * lineH) / 2 - 16;
   ctx.save();
   ctx.translate(cx, cy);

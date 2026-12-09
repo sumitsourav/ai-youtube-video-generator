@@ -162,8 +162,7 @@ def _inside(px, py, pz, half, yaw, shrink):
 
 
 def _blocking(baked, nodes, by_id, c, i):
-    """Describe a solid object the camera is inside, or one sitting on the line
-    between the camera and its target close to the camera; None if clear."""
+    """Describe a solid object the camera is inside; None if clear."""
     cx, cy, cz = c["x"], c["y"], c["z"]
     dx, dy, dz = c["tx"] - cx, c["ty"] - cy, c["tz"] - cz
     for n in nodes:
@@ -181,9 +180,8 @@ def _blocking(baked, nodes, by_id, c, i):
         where = f"at ({wx:.1f}, {wy:.1f}, {wz:.1f})"
         if _inside(cx - wx, cy - wy, cz - wz, half, yaw, 1.0):
             return f"inside the {name} {where}"
-        for k in (0.08, 0.15, 0.25, 0.35, 0.45, 0.55):      # along the line to the target, near the camera
-            if _inside(cx + k * dx - wx, cy + k * dy - wy, cz + k * dz - wz, half, yaw, 0.9):
-                return f"looking straight into the {name} {where}, which blocks the view of the target"
+        # An object merely standing between the camera and its target is not an
+        # error: the renderer fades such objects out (ProgramScene.fadeBlockers).
     return None
 
 

@@ -20,12 +20,12 @@ import { PointsScene } from './cards.js';
 
 const FADE_IN = 0.32;
 const FADE_OUT = 0.22;
-// Measured on a 46s render against an 8 Mbps encode of the same frames (SSIM):
+// Measured at 720x1280 on a 46s render against an 8 Mbps encode of the same frames (SSIM):
 //   600k 0.956 (4.0 MB) | 1.0M 0.974 (6.2 MB) | 1.4M 0.983 (8.4 MB) | 2.0M 0.989 (11.8 MB)
-// 800k lands near the 0.96-0.97 the server renderers were accepted at, at about
-// 10 MB for a 90-second video. Bandwidth is the constraint (B2 egress), and the
-// picture is mostly flat dark surfaces, so it holds up well at low rates.
-const VIDEO_BITRATE = 800_000;
+// 800k was chosen there for B2 egress. The output is now 1080x1920 (2.25x the
+// pixels of flat, toon-shaded colour), so 1.6M keeps the same quality per pixel
+// at about twice the file size (roughly 20 MB for 90 seconds).
+const VIDEO_BITRATE = 1_600_000;
 const AUDIO_BITRATE = 128_000;
 
 const VIDEO_CODECS = ['avc', 'vp9', 'av1'];

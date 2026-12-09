@@ -8,8 +8,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { W, H } from './theme.js';
+import { W, H, LH } from './theme.js';
 import { Environment } from './env.js';
 import { Hud } from './hud.js';
 import { disposeObject } from './textures.js';
@@ -80,6 +81,10 @@ export class Stage {
       this.composer.addPass(this.bloom);
     }
     this.composer.addPass(new OutputPass());
+    // Last, on the tone-mapped picture: a gentle grade, vignette and film grain.
+    // Grain is seeded by the frame number, so a render is repeatable.
+    this.grade = new ShaderPass(GRADE_SHADER);
+    this.composer.addPass(this.grade);
 
     this.hud = new Hud();
     this.attached = null;
@@ -97,6 +102,12 @@ export class Stage {
     if (key === this.lookKey) return;
     this.lookKey = key;
     const { hemi, key: sun, rim } = this.lights;
+
+    const g = (look && look.grade) || null;
+    const u = this.grade.uniforms;
+    u.sat.value = g ? g.sat : 1; u.contrast.value = g ? g.contrast : 1;
+    u.vignette.value = g ? g.vignette : 0; u.grain.value = g ? g.grain : 0;
+    u.warm.value = g ? g.warm : 0;
 
     if (!look) {
       this.scene.background = this.techBackground;
@@ -150,6 +161,7 @@ export class Stage {
   /** frame: { t, camera: {position, target, fov?, roll?}, hud, look? } */
   render(frame) {
     this.applyLook(frame.look);
+    this.grade.uniforms.seed.value = Math.floor((frame.t || 0) * 30) % 997;
     const cam = frame.camera;
     this.camera.position.copy(cam.position);
     this.camera.fov = cam.fov || FOV;
@@ -182,6 +194,29 @@ export class Stage {
   }
 }
 
+const GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null }, sat: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0 },
+    grain: { value: 0 }, warm: { value: 0 }, seed: { value: 0 },
+  },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float sat, contrast, vignette, grain, warm, seed;
+    varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec3 c = texture2D(tDiffuse, vUv).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat);
+      c = (c - 0.5) * contrast + 0.5;
+      c *= vec3(1.0 + warm, 1.0, 1.0 - warm);
+      vec2 d = vUv - 0.5; d.x *= 0.62;
+      c *= 1.0 - vignette * smoothstep(0.18, 0.62, length(d));
+      c += (hash(vUv * vec2(1080.0, 1920.0) + seed) - 0.5) * grain;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+    }`,
+};
+
 /** Distance at which a box `width` x `height` (world units) fits the part of
  * the frame the overlay leaves free. Portrait frames are width-limited sooner
  * than height-limited, so both are checked; the height is measured against the
@@ -198,5 +233,5 @@ export function fitDistance(width, height, margin = 1.12, fov = FOV, band = BAND
  * of the frame (not the whole frame) lands where the overlay leaves room. */
 export function bandShift(distance, bandCenterPx, fov = FOV) {
   const visibleHeight = 2 * distance * Math.tan((fov * Math.PI) / 360);
-  return ((H / 2 - bandCenterPx) / H) * visibleHeight;
+  return ((LH / 2 - bandCenterPx) / LH) * visibleHeight;
 }

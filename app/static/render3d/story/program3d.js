@@ -96,8 +96,11 @@ export class ProgramScene {
       }
       if (inner) holder.add(inner);
       holder.userData.mats = [];
+      holder.userData.inks = [];      // the dark outline shells (back-face hulls), faded with their object
       holder.traverse((o) => {
-        if (o.isMesh && o.material && o.material.side !== THREE.BackSide && o.material.isMeshToonMaterial) holder.userData.mats.push(o.material);
+        if (!o.isMesh || !o.material) return;
+        if (o.material.side === THREE.BackSide) holder.userData.inks.push(o.material);
+        else if (o.material.isMeshToonMaterial) holder.userData.mats.push(o.material);
       });
       this.holders.set(n.id, holder);
     });
@@ -105,7 +108,52 @@ export class ProgramScene {
       const holder = this.holders.get(n.id);
       (n.parent ? this.holders.get(n.parent) : this.group).add(holder);
     });
+    this.fades = new Map();
     this.update(0);
+  }
+
+  /** Objects standing between the camera and what it is looking at fade to a
+   * ghost, so a pole or wall that drifts into the shot never hides the story.
+   * Runs after update(), which resets every object's opacity each frame. */
+  fadeBlockers(t, position, subject) {
+    const dt = this.lastFadeT === undefined ? 1 : Math.abs(t - this.lastFadeT);
+    this.lastFadeT = t;
+    const step = dt > 0.3 ? 1 : Math.min(1, dt * 9);
+    const dir = subject.clone().sub(position);
+    const len = dir.length() || 1;
+    dir.divideScalar(len);
+    const box = new THREE.Box3();
+    this.nodes.forEach((n) => {
+      if (n.kind !== 'shape' && n.kind !== 'prop') return;
+      const h = this.holders.get(n.id);
+      if (!h.visible) return;
+      box.setFromObject(h).expandByScalar(0.2);
+      let hit = false;
+      if (box.containsPoint(position)) hit = true;
+      else if (!box.containsPoint(subject)) {
+        // does the segment camera -> subject pass through the box (not the last 8% before the subject)?
+        const ray = new THREE.Ray(position, dir);
+        const p = ray.intersectBox(box, new THREE.Vector3());
+        hit = Boolean(p) && position.distanceTo(p) < len * 0.92;
+      }
+      const goal = hit ? 0.16 : 1;
+      const cur = this.fades.has(n.id) ? this.fades.get(n.id) : 1;
+      const next = cur + (goal - cur) * step;
+      this.fades.set(n.id, next);
+      const fading = next < 0.999;
+      for (const m of h.userData.mats) {
+        if (fading) {
+          m.opacity *= next;
+          if (!m.transparent) { m.transparent = true; m.needsUpdate = true; }
+        }
+      }
+      for (const m of h.userData.inks) {
+        if (m.userData.baseOpacity === undefined) m.userData.baseOpacity = m.opacity;
+        m.opacity = m.userData.baseOpacity * (fading ? next : 1);
+        const transparent = fading || m.userData.baseOpacity < 0.999;
+        if (m.transparent !== transparent) { m.transparent = transparent; m.needsUpdate = true; }
+      }
+    });
   }
 
   /** The value of a field at frame position f: numbers blend, the rest step. */
@@ -179,6 +227,7 @@ export class ProgramScene {
     });
     const position = new THREE.Vector3(c.x, c.y, c.z);
     const target = new THREE.Vector3(c.tx, c.ty, c.tz);
+    this.fadeBlockers(t, position, target.clone());
     // sit the subject above the caption strip, as the shot camera does
     target.y -= bandShift(position.distanceTo(target), 560, c.fov);
     // cards and labels turn to face the camera

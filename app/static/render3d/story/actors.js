@@ -36,8 +36,8 @@ export function outfitFor(def) {
   return o;
 }
 
-const CARD_W = 300;
-const CARD_H = 500;
+const CARD_W = 450;
+const CARD_H = 750;
 export const HEIGHT = 2.3;                    // world units, head to toe
 const WIDTH = HEIGHT * (600 / 1000);
 
