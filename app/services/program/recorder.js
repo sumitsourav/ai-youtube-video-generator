@@ -52,6 +52,25 @@
     hay: [],
     signpost: [],
     cloud: [['s', 1]],
+    dam: [['w', 16], ['h', 6], ['d', 3], ['color', '#b8b2a4']],
+    bridge: [['len', 14], ['h', 3], ['color', '#9a8a7a']],
+    tower: [['h', 9], ['color', '#a79d8d']],
+    lighthouse: [['h', 10], ['color', '#f4f1ea']],
+    rocket: [['h', 6], ['color', '#e8e8f0']],
+    computer: [['s', 1], ['color', '#3a3f4a']],
+    server: [['h', 2.8], ['color', '#3a3f4a']],
+    car: [['color', '#c0353a']],
+    boat: [['color', '#c0533a']],
+    windmill: [['h', 8], ['color', '#e8e2d0']],
+    tent: [['color', '#d9a03c']],
+    building: [['w', 4], ['h', 10], ['color', '#8aa0b8']],
+    road: [['len', 24], ['color', '#4a4d55']],
+    water: [['w', 12], ['d', 8], ['color', '#4aa8e8']],
+    mountain: [['h', 12], ['w', 14], ['color', '#8a8f98']],
+    flowers: [['n', 10], ['color', '#f27aa8']],
+    pipe: [['len', 6], ['color', '#8a8f98']],
+    fire: [['s', 1]],
+    chip: [['s', 1], ['color', '#2f6a4a']],
   };
 
   const DEFAULTS = {
@@ -158,6 +177,25 @@
         if (n.sub === 'table') return [a[0], 1.1, a[0] * 0.6, 0.55];
         if (n.sub === 'banner') return [a[1], a[2], 0.2, a[2] / 2];
         if (n.sub === 'rock') return [2 * a[0], 2 * a[0], 2 * a[0], a[0] * 0.8];
+        if (n.sub === 'dam') return [a[0], a[1] + 0.6, a[2] * 4.5, (a[1] + 0.6) / 2];
+        if (n.sub === 'bridge') return [a[0], a[1] * 1.3 + 1, 3.4, (a[1] * 1.3 + 1) / 2];
+        if (n.sub === 'tower') return [a[0] * 0.45, a[0] * 1.2, a[0] * 0.45, a[0] * 0.6];
+        if (n.sub === 'lighthouse') return [a[0] * 0.35, a[0] * 1.1, a[0] * 0.35, a[0] * 0.55];
+        if (n.sub === 'rocket') return [a[0] * 0.35, a[0], a[0] * 0.35, a[0] / 2];
+        if (n.sub === 'computer') return [2.2 * a[0], 2 * a[0], 1.3 * a[0], a[0]];
+        if (n.sub === 'server') return [1.1, a[0], 0.95, a[0] / 2];
+        if (n.sub === 'car') return [4.2, 1.8, 2, 0.9];
+        if (n.sub === 'boat') return [5, 3.2, 1.9, 1.6];
+        if (n.sub === 'windmill') return [a[0] * 0.8, a[0] * 1.05, a[0] * 0.5, a[0] * 0.52];
+        if (n.sub === 'tent') return [3.2, 2.6, 3, 1.3];
+        if (n.sub === 'building') return [a[0], a[1] + 2, a[0], (a[1] + 2) / 2];
+        if (n.sub === 'road') return [a[0], 0.1, 5, 0.05];
+        if (n.sub === 'water') return [a[0], 0.3, a[1], 0.15];
+        if (n.sub === 'mountain') return [a[1], a[0], a[1], a[0] / 2];
+        if (n.sub === 'flowers') return [3, 0.6, 3, 0.3];
+        if (n.sub === 'pipe') return [a[0], 1.4, 1, 0.7];
+        if (n.sub === 'fire') return [1.4 * a[0], 1.9 * a[0], 1.4 * a[0], 0.95 * a[0]];
+        if (n.sub === 'chip') return [2.1 * a[0], 0.4 * a[0], 2.1 * a[0], 0.2 * a[0]];
         if (n.sub === 'bush') return [2 * a[0], 1.6 * a[0], 2 * a[0], a[0] * 0.8];
         return [1.4, 1.6, 1.4, 0.8];
       }

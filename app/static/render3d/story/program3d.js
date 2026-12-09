@@ -9,6 +9,10 @@ import {
   ball, banner, barrel, box, bush, cloud, cone, crate, cyl, fence, ground, hay, house, lamp, pine, prism, rock,
   signpost, table, tree,
 } from './kit.js';
+import {
+  boat, bridge, building, car, chip, computer, dam, fire, flowers, lighthouse, mountain, pipe, road, rocket, server, tent, tower, water,
+  windmill,
+} from './props.js';
 import { Actor, blinking } from './actors.js';
 import { lookFor } from './look.js';
 import { bandShift } from '../stage.js';
@@ -40,6 +44,25 @@ const PROPS = {
   hay: () => hay(),
   signpost: () => signpost(),
   cloud: (a) => cloud(0, 0, 0, a[0]),
+  dam: (a) => dam(a[0], a[1], a[2], a[3]),
+  bridge: (a) => bridge(a[0], a[1], a[2]),
+  tower: (a) => tower(a[0], a[1]),
+  lighthouse: (a) => lighthouse(a[0], a[1]),
+  rocket: (a) => rocket(a[0], a[1]),
+  computer: (a) => computer(a[0], a[1]),
+  server: (a) => server(a[0], a[1]),
+  car: (a) => car(a[0]),
+  boat: (a) => boat(a[0]),
+  windmill: (a) => windmill(a[0], a[1]),
+  tent: (a) => tent(a[0]),
+  building: (a) => building(a[0], a[1], a[2]),
+  road: (a) => road(a[0], a[1]),
+  water: (a) => water(a[0], a[1], a[2]),
+  mountain: (a) => mountain(a[0], a[1], a[2]),
+  flowers: (a) => flowers(a[0], a[1]),
+  pipe: (a) => pipe(a[0], a[1]),
+  fire: (a) => fire(a[0]),
+  chip: (a) => chip(a[0], a[1]),
 };
 
 function labelObject(text, color, bg, w, h) {
