@@ -15,6 +15,12 @@ def create_user(username: str, password_hash: str, created_at: str) -> int:
         return cursor.lastrowid
 
 
+def set_admin(user_id: int):
+    with closing(connect()) as conn:
+        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user_id,))
+        conn.commit()
+
+
 def get_user_by_username(username: str):
     with closing(connect()) as conn:
         row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()

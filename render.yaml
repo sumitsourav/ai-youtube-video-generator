@@ -10,6 +10,9 @@ services:
         generateValue: true
       - key: HTTPS_ONLY_COOKIES
         value: "true"
+      # usernames (comma-separated) that become admins when they sign up or log in
+      - key: ADMIN_USERNAMES
+        sync: false
       # who may create an account: comma-separated invite codes you choose
       - key: INVITE_CODES
         sync: false

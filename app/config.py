@@ -37,6 +37,9 @@ SESSION_SECRET = os.getenv("SESSION_SECRET")
 # Invite codes for signup, comma-separated in INVITE_CODES. When any are set,
 # creating an account needs one of them; when none are set signup is open
 # (local development). Existing accounts are unaffected.
+# Usernames, comma-separated in ADMIN_USERNAMES, that are made admins when they
+# sign up or log in. There is no other way to become one on a host without a shell.
+ADMIN_USERNAMES = [u.strip() for u in (os.getenv("ADMIN_USERNAMES") or "").split(",") if u.strip()]
 INVITE_CODES = [c.strip() for c in (os.getenv("INVITE_CODES") or "").split(",") if c.strip()]
 
 # Set to "true" once the app is only reachable over HTTPS (e.g. behind Caddy)

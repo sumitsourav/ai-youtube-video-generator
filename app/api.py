@@ -17,8 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.config import AUDIO_DIR, HTTPS_ONLY_COOKIES, IMAGE_DIR, INVITE_CODES, SESSION_SECRET, VIDEO_DIR
-from app.services.auth_store import create_user, get_user_by_id, get_user_by_username, list_users_with_job_counts
+from app.config import ADMIN_USERNAMES, AUDIO_DIR, HTTPS_ONLY_COOKIES, IMAGE_DIR, INVITE_CODES, SESSION_SECRET, VIDEO_DIR
+from app.services.auth_store import create_user, get_user_by_id, get_user_by_username, list_users_with_job_counts, set_admin
 from app.services import browser_render
 from app.services.db import init_db
 from app.services.job_store import create_job, delete_job, get_job, list_all_jobs, list_jobs, update_job
@@ -128,6 +128,12 @@ def get_current_admin(current_user: dict = Depends(get_current_user)) -> dict:
     return current_user
 
 
+def _grant_admin_if_listed(user_id: int, username: str):
+    """Accounts named in ADMIN_USERNAMES become admins the next time they sign up or log in."""
+    if username in ADMIN_USERNAMES:
+        set_admin(user_id)
+
+
 def _invite_ok(code: str) -> bool:
     """True if signup is open, or `code` matches one of the invite codes. Compared
     in constant time so response timing doesn't reveal how much of a code is right."""
@@ -161,6 +167,7 @@ def signup(payload: AuthRequest, request: Request):
     user_id = create_user(
         username, hash_password(payload.password), datetime.now(timezone.utc).isoformat()
     )
+    _grant_admin_if_listed(user_id, username)
     request.session["user_id"] = user_id
     return {"username": username}
 
@@ -170,6 +177,7 @@ def login(payload: AuthRequest, request: Request):
     user = get_user_by_username(payload.username.strip())
     if user is None or not verify_password(payload.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="invalid username or password")
+    _grant_admin_if_listed(user["id"], user["username"])
     request.session["user_id"] = user["id"]
     return {"username": user["username"]}
 
