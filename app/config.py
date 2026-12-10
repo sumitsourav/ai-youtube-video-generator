@@ -34,6 +34,11 @@ B2_ENDPOINT = os.getenv("B2_ENDPOINT")
 # Signs session cookies for login. Required.
 SESSION_SECRET = os.getenv("SESSION_SECRET")
 
+# Invite codes for signup, comma-separated in INVITE_CODES. When any are set,
+# creating an account needs one of them; when none are set signup is open
+# (local development). Existing accounts are unaffected.
+INVITE_CODES = [c.strip() for c in (os.getenv("INVITE_CODES") or "").split(",") if c.strip()]
+
 # Set to "true" once the app is only reachable over HTTPS (e.g. behind Caddy)
 # so session cookies get the Secure flag. Leave unset for local HTTP dev.
 HTTPS_ONLY_COOKIES = os.getenv("HTTPS_ONLY_COOKIES", "false").lower() == "true"

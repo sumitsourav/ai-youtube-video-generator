@@ -1,5 +1,6 @@
 # app/api.py
 
+import hmac
 import logging
 import os
 import uuid
@@ -16,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.config import AUDIO_DIR, HTTPS_ONLY_COOKIES, IMAGE_DIR, SESSION_SECRET, VIDEO_DIR
+from app.config import AUDIO_DIR, HTTPS_ONLY_COOKIES, IMAGE_DIR, INVITE_CODES, SESSION_SECRET, VIDEO_DIR
 from app.services.auth_store import create_user, get_user_by_id, get_user_by_username, list_users_with_job_counts
 from app.services import browser_render
 from app.services.db import init_db
@@ -102,6 +103,7 @@ STUCK_AFTER_MINUTES = 30
 class AuthRequest(BaseModel):
     username: str
     password: str
+    invite_code: str = ""
 
 
 def hash_password(password: str) -> str:
@@ -126,6 +128,21 @@ def get_current_admin(current_user: dict = Depends(get_current_user)) -> dict:
     return current_user
 
 
+def _invite_ok(code: str) -> bool:
+    """True if signup is open, or `code` matches one of the invite codes. Compared
+    in constant time so response timing doesn't reveal how much of a code is right."""
+    if not INVITE_CODES:
+        return True
+    code = (code or "").strip().encode()
+    return any(hmac.compare_digest(code, valid.encode()) for valid in INVITE_CODES)
+
+
+@app.get("/auth/config")
+def auth_config():
+    """What the sign-in form needs to know before it can show the right fields."""
+    return {"invite_required": bool(INVITE_CODES)}
+
+
 @app.post("/auth/signup")
 def signup(payload: AuthRequest, request: Request):
     username = payload.username.strip()
@@ -136,6 +153,8 @@ def signup(payload: AuthRequest, request: Request):
             status_code=400,
             detail=f"password must be at least {MIN_PASSWORD_LENGTH} characters",
         )
+    if not _invite_ok(payload.invite_code):
+        raise HTTPException(status_code=403, detail="a valid invite code is required to sign up")
     if get_user_by_username(username):
         raise HTTPException(status_code=409, detail="username already taken")
 

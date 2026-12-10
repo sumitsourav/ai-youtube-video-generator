@@ -10,6 +10,9 @@ services:
         generateValue: true
       - key: HTTPS_ONLY_COOKIES
         value: "true"
+      # who may create an account: comma-separated invite codes you choose
+      - key: INVITE_CODES
+        sync: false
       # accounts and job history are copied to B2 and restored after each restart
       - key: LITESTREAM_ENABLED
         value: "true"

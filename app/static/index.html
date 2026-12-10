@@ -501,6 +501,7 @@
     <form id="auth-form">
       <input type="text" id="auth-username" placeholder="Username" maxlength="50" required autocomplete="username" />
       <input type="password" id="auth-password" placeholder="Password" minlength="8" required autocomplete="current-password" />
+      <input type="text" id="auth-invite" placeholder="Invite code" maxlength="100" autocomplete="off" hidden />
       <button type="submit" id="auth-submit">Log in</button>
     </form>
     <div id="auth-error" class="error-box" hidden></div>
@@ -626,6 +627,8 @@
   const authForm = document.getElementById("auth-form");
   const authUsername = document.getElementById("auth-username");
   const authPassword = document.getElementById("auth-password");
+  const authInvite = document.getElementById("auth-invite");
+  let inviteRequired = false;
   const authSubmit = document.getElementById("auth-submit");
   const authError = document.getElementById("auth-error");
   const authSwitchText = document.getElementById("auth-switch-text");
@@ -644,11 +647,14 @@
       authSwitchText.textContent = "Don't have an account?";
       authSwitchLink.textContent = "Sign up";
       authPassword.setAttribute("autocomplete", "current-password");
+      authInvite.hidden = true;
     } else {
       authSubmit.textContent = "Sign up";
       authSwitchText.textContent = "Already have an account?";
       authSwitchLink.textContent = "Log in";
       authPassword.setAttribute("autocomplete", "new-password");
+      authInvite.hidden = !inviteRequired;
+      authInvite.required = inviteRequired;
     }
   }
 
@@ -662,7 +668,7 @@
       const res = await fetch(`/auth/${authMode}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: authUsername.value, password: authPassword.value }),
+        body: JSON.stringify({ username: authUsername.value, password: authPassword.value, invite_code: authInvite.value }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -1335,6 +1341,11 @@
     }
   });
 
+  // only ask for an invite code when the server requires one
+  fetch("/auth/config").then((r) => (r.ok ? r.json() : null)).then((c) => {
+    inviteRequired = Boolean(c && c.invite_required);
+    setAuthMode(authMode);
+  }).catch(() => {});
   setAuthMode("login");
   checkAuth();
 </script>
