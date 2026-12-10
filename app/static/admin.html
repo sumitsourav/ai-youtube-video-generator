@@ -118,6 +118,17 @@
     </div>
 
     <div class="card">
+      <h2>Videos in the bucket</h2>
+      <p id="bucket-summary" class="loading" style="padding:0 0 10px;text-align:left"></p>
+      <table>
+        <thead>
+          <tr><th>File</th><th>Topic</th><th>User</th><th>Size</th><th>Uploaded</th><th></th></tr>
+        </thead>
+        <tbody id="bucket-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
       <h2>All Videos</h2>
       <table>
         <thead>
@@ -175,6 +186,39 @@
     return true;
   }
 
+  function formatSize(bytes) {
+    const mb = bytes / (1024 * 1024);
+    return mb < 1 ? `${Math.round(bytes / 1024)} KB` : mb < 1024 ? `${mb.toFixed(1)} MB` : `${(mb / 1024).toFixed(2)} GB`;
+  }
+
+  // Every file in the storage bucket, matched to its job and owner; a file with no
+  // record (for example after a database reset) is marked as an orphan.
+  async function loadBucket() {
+    const summary = document.getElementById("bucket-summary");
+    const body = document.getElementById("bucket-body");
+    try {
+      const res = await fetch("/admin/bucket");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { summary.textContent = data.detail || `could not load the bucket (${res.status})`; body.innerHTML = ""; return true; }
+      if (!data.configured) { summary.textContent = "No storage bucket is configured on this server."; body.innerHTML = ""; return true; }
+      const orphans = data.videos.filter((v) => !v.job_id).length;
+      summary.textContent = `${data.videos.length} video${data.videos.length === 1 ? "" : "s"} · ${formatSize(data.total_bytes)}` + (orphans ? ` · ${orphans} without a job record` : "");
+      body.innerHTML = data.videos.map((v) => `
+        <tr>
+          <td>${escapeHtml(v.key)}</td>
+          <td class="topic">${v.topic ? escapeHtml(v.topic) : "<em>(no job record)</em>"}</td>
+          <td>${v.username ? escapeHtml(v.username) : ""}</td>
+          <td>${formatSize(v.size)}</td>
+          <td>${formatDate(v.last_modified)}</td>
+          <td><a class="action" href="${escapeHtml(v.url)}" target="_blank" rel="noopener">Watch</a></td>
+        </tr>
+      `).join("") || `<tr><td colspan="6">The bucket has no videos.</td></tr>`;
+    } catch (err) {
+      summary.textContent = `Error: ${err.message}`;
+    }
+    return true;
+  }
+
   async function loadJobs() {
     const res = await fetch("/admin/jobs?limit=200");
     if (!res.ok) return false;
@@ -206,7 +250,7 @@
         return;
       }
 
-      const [usersOk, jobsOk] = await Promise.all([loadUsers(), loadJobs()]);
+      const [usersOk, jobsOk] = await Promise.all([loadUsers(), loadJobs(), loadBucket()]);
       loadingEl.hidden = true;
       if (usersOk && jobsOk) {
         contentEl.hidden = false;

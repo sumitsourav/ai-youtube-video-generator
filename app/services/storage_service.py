@@ -42,5 +42,24 @@ def get_download_url(object_key: str, expires_in: int = 86400) -> str:
     )
 
 
+def list_videos(max_items: int = 5000):
+    """Every video file in the bucket as [{key, size, last_modified}], newest first.
+    The database backup under litestream/ is not a video and is left out."""
+    out = []
+    paginator = _get_client().get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=B2_BUCKET_NAME):
+        for obj in page.get("Contents", []):
+            key = obj["Key"]
+            if key.startswith("litestream/") or not key.lower().endswith(".mp4"):
+                continue
+            out.append({"key": key, "size": obj["Size"], "last_modified": obj["LastModified"].isoformat()})
+            if len(out) >= max_items:
+                break
+        if len(out) >= max_items:
+            break
+    out.sort(key=lambda o: o["last_modified"], reverse=True)
+    return out
+
+
 def delete_video(object_key: str):
     _get_client().delete_object(Bucket=B2_BUCKET_NAME, Key=object_key)

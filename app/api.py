@@ -29,6 +29,7 @@ from app.services.storage_service import (
     is_configured as storage_configured,
     upload_video,
 )
+from app.services import storage_service
 from app.services.topic_wise_video import topic_wise_video
 from app.services.video_style import BASE_TEMPLATE, style_for
 from app.services.templates import DEFAULT_TEMPLATE, TEMPLATES, get_template, template_choices
@@ -705,6 +706,31 @@ def admin_list_users(admin: dict = Depends(get_current_admin)):
 @app.get("/admin/jobs")
 def admin_list_jobs(limit: int = Query(100, ge=1, le=500), admin: dict = Depends(get_current_admin)):
     return {"jobs": list_all_jobs(limit=limit)}
+
+
+@app.get("/admin/bucket")
+def admin_bucket(admin: dict = Depends(get_current_admin)):
+    """Every video file in the storage bucket, matched to its job and owner where
+    a record exists (a file without one is an orphan, e.g. after a database reset)."""
+    if not storage_service.is_configured():
+        return {"configured": False, "videos": [], "total_bytes": 0}
+    try:
+        files = storage_service.list_videos()
+    except Exception as exc:  # network, permissions, wrong bucket
+        logger.warning("Listing the bucket failed: %s", exc)
+        raise HTTPException(status_code=502, detail=f"could not list the bucket: {exc}")
+    jobs = {j["job_id"]: j for j in list_all_jobs(limit=100000)}
+    videos = []
+    for f in files:
+        job = jobs.get(f["key"].rsplit("/", 1)[-1][: -len(".mp4")])
+        videos.append({
+            **f,
+            "topic": job["topic"] if job else None,
+            "username": (job.get("username") or "(deleted user)") if job else None,
+            "job_id": job["job_id"] if job else None,
+            "url": storage_service.get_download_url(f["key"], expires_in=3600),
+        })
+    return {"configured": True, "videos": videos, "total_bytes": sum(f["size"] for f in files)}
 
 
 @app.get("/admin")
