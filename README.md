@@ -59,6 +59,10 @@ python -m app.main
 
 Job state is kept in a local SQLite file (`assets/jobs.db`), so it survives process restarts and is shared correctly across worker processes — but it still lives on local disk, so a full redeploy on an ephemeral-disk host resets it. Fine for a single-instance demo, not a substitute for a real queue/DB under sustained load.
 
+### Keeping accounts on a host with a disposable disk (free)
+
+Accounts and job history live in a SQLite file. On free hosts whose disk is wiped on every restart (Render's free plan), set `LITESTREAM_ENABLED=true` together with the four `B2_*` variables. `start.sh` then restores the database from your B2 bucket (under `litestream/jobs.db`) when it is missing and runs the app under [Litestream](https://litestream.io), which copies changes back every 10 seconds. It is off by default, so local development never writes to the bucket. Run a single instance only.
+
 ## 💾 Persistent video storage (Backblaze B2, optional)
 
 By default, finished videos are written to local disk (`assets/videos/`). On free hosting tiers that disk is ephemeral — it's wiped on every redeploy or restart — so a video generated right before a restart can become unreachable. Setting the four `B2_*` env vars turns on an alternate path: the finished video is uploaded to a Backblaze B2 bucket and the local copy is deleted, and `/download/{job_id}` redirects to a fresh temporary signed link (valid 24h from the request, regenerated every time) instead of serving the local file. No credit card needed to sign up.

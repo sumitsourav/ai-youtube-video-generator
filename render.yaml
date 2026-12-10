@@ -10,6 +10,9 @@ services:
         generateValue: true
       - key: HTTPS_ONLY_COOKIES
         value: "true"
+      # accounts and job history are copied to B2 and restored after each restart
+      - key: LITESTREAM_ENABLED
+        value: "true"
 
       # voice: free neural voices with exact word timings (falls back to gTTS)
       - key: TTS_ENGINE

@@ -1,0 +1,17 @@
+# Copies the SQLite database (accounts, job history) to S3-compatible storage
+# (Backblaze B2) every few seconds, so a host with a disposable disk can restore
+# it on the next start. Values come from the environment; see start.sh.
+dbs:
+  - path: /app/assets/jobs.db
+    replicas:
+      - type: s3
+        bucket: ${LS_BUCKET}
+        path: ${LS_PATH}
+        endpoint: ${LS_ENDPOINT}
+        region: ${LS_REGION}
+        access-key-id: ${LS_KEY_ID}
+        secret-access-key: ${LS_SECRET}
+        force-path-style: true
+        sync-interval: 10s
+        snapshot-interval: 6h
+        retention: 24h
